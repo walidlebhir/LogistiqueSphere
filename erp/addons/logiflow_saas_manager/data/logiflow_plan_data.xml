@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plans et fonctionnalités de départ (spécification 12 US-LFA-02, RG-TR-52).
+     Les prix et quotas sont indicatifs : « plans et quotas commerciaux définitifs » reste [À CLARIFIER]. -->
+<odoo>
+    <data noupdate="1">
+        <record id="feature_international" model="logiflow.plan.feature">
+            <field name="name">Transport international</field>
+            <field name="code">international</field>
+        </record>
+        <record id="feature_api_access" model="logiflow.plan.feature">
+            <field name="name">Accès API</field>
+            <field name="code">api_access</field>
+        </record>
+        <record id="feature_route_optimization" model="logiflow.plan.feature">
+            <field name="name">Optimisation de tournées</field>
+            <field name="code">route_optimization</field>
+            <field name="premium" eval="True"/>
+        </record>
+        <record id="feature_ai_assistant" model="logiflow.plan.feature">
+            <field name="name">Assistant IA</field>
+            <field name="code">ai_assistant</field>
+            <field name="premium" eval="True"/>
+        </record>
+
+        <record id="plan_starter" model="logiflow.plan">
+            <field name="name">Starter</field>
+            <field name="code">STARTER</field>
+            <field name="sequence">10</field>
+            <field name="monthly_price">490</field>
+            <field name="trial_days">30</field>
+            <field name="quota_users">5</field>
+            <field name="quota_vehicles">5</field>
+            <field name="quota_shipments_monthly">500</field>
+            <field name="quota_api_calls">0</field>
+            <field name="quota_ai_tokens">0</field>
+        </record>
+        <record id="plan_pro" model="logiflow.plan">
+            <field name="name">Pro</field>
+            <field name="code">PRO</field>
+            <field name="sequence">20</field>
+            <field name="monthly_price">1490</field>
+            <field name="trial_days">14</field>
+            <field name="quota_users">25</field>
+            <field name="quota_vehicles">30</field>
+            <field name="quota_shipments_monthly">5000</field>
+            <field name="quota_api_calls">100000</field>
+            <field name="quota_ai_tokens">200000</field>
+            <field name="feature_ids" eval="[(4, ref('feature_api_access'))]"/>
+        </record>
+        <record id="plan_enterprise" model="logiflow.plan">
+            <field name="name">Enterprise</field>
+            <field name="code">ENTERPRISE</field>
+            <field name="sequence">30</field>
+            <field name="monthly_price">4900</field>
+            <field name="feature_ids" eval="[(4, ref('feature_api_access')), (4, ref('feature_international')),
+                                              (4, ref('feature_route_optimization')), (4, ref('feature_ai_assistant'))]"/>
+        </record>
+    </data>
+</odoo>

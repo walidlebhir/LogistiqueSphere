@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Valeurs par défaut, modifiables dans Paramètres > LogiFlow. La clé d'API n'a pas de valeur par défaut. -->
+<odoo>
+    <data noupdate="1">
+        <record id="param_spring_base_url" model="ir.config_parameter">
+            <field name="key">logiflow.spring_base_url</field>
+            <field name="value">http://host.docker.internal:8081</field>
+        </record>
+        <record id="param_grace_days" model="ir.config_parameter">
+            <field name="key">logiflow.grace_days</field>
+            <field name="value">15</field>
+        </record>
+        <record id="param_max_attempts" model="ir.config_parameter">
+            <field name="key">logiflow.max_attempts</field>
+            <field name="value">8</field>
+        </record>
+        <record id="param_expiry_warning_days" model="ir.config_parameter">
+            <field name="key">logiflow.document_expiry_warning_days</field>
+            <field name="value">30</field>
+        </record>
+    </data>
+</odoo>

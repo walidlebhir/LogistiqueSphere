@@ -1,0 +1,5932 @@
+openapi: 3.1.0
+info:
+  title: Logisphere API
+  description: |-
+    API du backend LogiFlow / logisphere (SaaS des entreprises de transport).
+    Les ressources d'un transporteur sont sous /api/v1/tenants/{tenantId}/... :
+    l'appartenance et le rôle sont vérifiés côté serveur ; un identifiant d'un autre
+    tenant renvoie 404. Les erreurs suivent RFC 9457 (ProblemDetail) avec une propriété
+    `code` stable.
+  version: v1
+servers:
+- url: http://localhost:8081
+  description: Generated server url
+security:
+- bearerAuth: []
+tags:
+- name: Interne Odoo — tenants
+  description: Provisioning et cycle de vie des tenants (spéc. 12 et 15)
+- name: Incidents
+  description: "Déclaration, escalade et résolution des incidents (spéc. 06, 07, 08)"
+- name: Dispatch
+  description: "Missions, tournées, affectations et tableau de bord des opérations\
+    \ (spéc. 06)"
+- name: Mes missions (chauffeur)
+  description: "Acceptation, démarrage, fin et échec des missions (spéc. 08)"
+- name: Interne Odoo — outbox
+  description: Supervision et relance des envois vers Odoo
+- name: Flotte
+  description: "Véhicules, documents et disponibilité (spéc. 09)"
+- name: Interne Odoo — support
+  description: Synchronisation des statuts de tickets
+- name: Audit
+  description: Journal des actions sensibles du transporteur (ADMIN)
+- name: Chauffeurs
+  description: "Dossiers chauffeurs, permis, compétences, service (spéc. 08, 09)"
+- name: Support
+  description: Tickets Odoo Helpdesk (spéc. 15 §3)
+- name: Abonnement
+  description: Quotas et consommation (US-ADM-07)
+- name: Interne Odoo — abonnement
+  description: Droits d'abonnement et consommation (spéc. 12 et 15)
+paths:
+  /internal/tenants/{tenantId}/entitlements:
+    put:
+      tags:
+      - Interne Odoo — abonnement
+      summary: Remplacer les droits d'abonnement (US-LFA-07)
+      description: "Plan, fonctionnalités, quotas, dates et grace_until. Idempotent\
+        \ par entitlementVersion : même version → ALREADY_APPLIED, version plus ancienne\
+        \ → STALE_IGNORED (US-SYS-02). 404 tenant inconnu, 422 statut ou quota invalide."
+      operationId: replaceEntitlements
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EntitlementsRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EntitlementSyncResult"
+      security:
+      - internalApiKey: []
+  /internal/support-tickets/{odooTicketId}/status:
+    put:
+      tags:
+      - Interne Odoo — support
+      summary: Statut d'un ticket Odoo
+      description: 404 si le ticket Odoo n'est relié à aucun ticket LogiFlow.
+      operationId: status
+      parameters:
+      - name: odooTicketId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TicketStatusUpdateRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TicketStatusSyncResult"
+  /api/v1/tenants/{tenantId}/vehicles/{vehicleId}:
+    get:
+      tags:
+      - Flotte
+      summary: Détail d'un véhicule
+      operationId: get
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: vehicleId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/VehicleView"
+    put:
+      tags:
+      - Flotte
+      summary: Modifier un véhicule
+      description: "Capacité, agence, équipements, dates des documents. `version`\
+        \ obligatoire (409 STALE_VERSION si périmée)."
+      operationId: update
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: vehicleId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateVehicleRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/VehicleView"
+  /api/v1/tenants/{tenantId}/settings:
+    put:
+      tags:
+      - tenant-controller
+      operationId: updateSettings
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TenantView"
+  /api/v1/tenants/{tenantId}/missions/{missionId}/schedule:
+    put:
+      tags:
+      - Dispatch
+      summary: Replanifier une mission
+      description: "Date, ordre de tournée, créneau, libellé ; `version` obligatoire.\
+        \ 409 ASSIGNMENT_CONFLICT si chevauchement."
+      operationId: reschedule
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: missionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RescheduleMissionRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MissionView"
+  /api/v1/tenants/{tenantId}/employees/{employeeId}/role:
+    put:
+      tags:
+      - tenant-controller
+      operationId: changeRole
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: employeeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EmployeeView"
+  /api/v1/tenants/{tenantId}/drivers/{driverId}:
+    get:
+      tags:
+      - Chauffeurs
+      summary: Détail d'un chauffeur
+      operationId: get_1
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: driverId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DriverView"
+    put:
+      tags:
+      - Chauffeurs
+      summary: Modifier un dossier chauffeur
+      description: "Permis, catégories, compétences ; `version` obligatoire."
+      operationId: update_1
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: driverId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateDriverRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DriverView"
+  /api/v1/tenants/{tenantId}/drivers/{driverId}/vehicle:
+    put:
+      tags:
+      - Chauffeurs
+      summary: Attribuer le véhicule habituel
+      description: Catégorie de permis compatible (RG-FLT-02) ; chauffeur hors service.
+        US-FLT-07.
+      operationId: assignVehicle
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: driverId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignVehicleRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DriverView"
+  /api/v1/tenants/{tenantId}/carrier/profile:
+    get:
+      tags:
+      - carrier-configuration-controller
+      operationId: profile
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CarrierProfile"
+    put:
+      tags:
+      - carrier-configuration-controller
+      operationId: updateProfile
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProfileRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CarrierProfile"
+  /api/v1/customers/me/organization:
+    get:
+      tags:
+      - customer-controller
+      operationId: organization
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/OrganizationView"
+    put:
+      tags:
+      - customer-controller
+      operationId: updateOrganization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrganizationRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CustomerProfile"
+  /api/v1/customers/me/organization/members/{memberId}/role:
+    put:
+      tags:
+      - customer-controller
+      operationId: changeMemberRole
+      parameters:
+      - name: memberId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangeMemberRoleRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MemberView"
+  /api/v1/customers/me/consent:
+    put:
+      tags:
+      - customer-controller
+      operationId: consent
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConsentRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CustomerProfile"
+  /api/v1/auth/me:
+    get:
+      tags:
+      - identity-controller
+      operationId: me
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UserView"
+    put:
+      tags:
+      - identity-controller
+      operationId: updateProfile_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProfileRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UserView"
+  /internal/tenants:
+    post:
+      tags:
+      - Interne Odoo — tenants
+      summary: Provisionner un tenant (US-LFA-06)
+      description: "Crée tenant + profil transporteur + invitation de l'administrateur.\
+        \ Idempotent (US-SYS-01) : rejouer la même provisioningKey renvoie 200 avec\
+        \ le même tenant, sans rien créer. 409 si la référence Odoo est déjà rattaché\
+        e à un autre tenant."
+      operationId: provision
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProvisionRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TenantView"
+      security:
+      - internalApiKey: []
+  /internal/tenants/{tenantId}/suspend:
+    post:
+      tags:
+      - Interne Odoo — tenants
+      summary: Suspendre un tenant (US-LFA-08 CA1)
+      description: "Motif : UNPAID, NON_COMPLIANCE, SANCTION, OTHER. Nouvelles ré\
+        servations bloquées, expéditions en cours maintenues (RG-LFA-05). Rejouable."
+      operationId: suspend
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SuspendRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TenantView"
+      security:
+      - internalApiKey: []
+  /internal/tenants/{tenantId}/reject:
+    post:
+      tags:
+      - Interne Odoo — tenants
+      summary: Refuser une inscription (retour en DRAFT avec motif)
+      operationId: reject
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TenantView"
+      security:
+      - internalApiKey: []
+  /internal/tenants/{tenantId}/reactivate:
+    post:
+      tags:
+      - Interne Odoo — tenants
+      summary: Réactiver un tenant suspendu (US-LFA-08 CA2)
+      description: Rejouable.
+      operationId: activate
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TenantView"
+      security:
+      - internalApiKey: []
+  /internal/tenants/{tenantId}/activate:
+    post:
+      tags:
+      - Interne Odoo — tenants
+      summary: Réactiver un tenant suspendu (US-LFA-08 CA2)
+      description: Rejouable.
+      operationId: activate_1
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TenantView"
+      security:
+      - internalApiKey: []
+  /internal/tenants/{tenantId}/close:
+    post:
+      tags:
+      - Interne Odoo — tenants
+      summary: Clôturer un tenant (US-LFA-08 CA3)
+      description: État final ; aucune donnée n'est supprimée (conservation légale).
+        Rejouable.
+      operationId: close
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TenantView"
+      security:
+      - internalApiKey: []
+  /internal/tenants/{tenantId}/approve:
+    post:
+      tags:
+      - Interne Odoo — tenants
+      summary: Valider une inscription faite depuis l'application Business
+      operationId: approve
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApproveRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TenantView"
+      security:
+      - internalApiKey: []
+  /internal/odoo/outbox/{eventId}/retry:
+    post:
+      tags:
+      - Interne Odoo — outbox
+      summary: Relancer un événement
+      description: Remet un événement DEAD ou FAILED en file. 409 s'il est déjà envoyé.
+      operationId: retry
+      parameters:
+      - name: eventId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/OutboxEventView"
+  /internal/odoo/outbox/relay:
+    post:
+      tags:
+      - Interne Odoo — outbox
+      summary: Forcer un passage du relais
+      description: Envoie immédiatement les événements dus.
+      operationId: relay
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/RelayReport"
+  /internal/carriers/{tenantId}/reject:
+    post:
+      tags:
+      - carrier-internal-controller
+      operationId: reject_1
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CarrierProfile"
+  /internal/carriers/{tenantId}/publish:
+    post:
+      tags:
+      - carrier-internal-controller
+      operationId: publish
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CarrierProfile"
+  /internal/carriers/{tenantId}/block:
+    post:
+      tags:
+      - carrier-internal-controller
+      operationId: block
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CarrierProfile"
+  /api/v1/tenants/{tenantId}/vehicles:
+    get:
+      tags:
+      - Flotte
+      summary: Lister les véhicules
+      description: "Filtres facultatifs ; véhicules archivés exclus par défaut. Rô\
+        les : ADMIN, FLEET_MANAGER, DISPATCHER."
+      operationId: list
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - AVAILABLE
+          - IN_USE
+          - MAINTENANCE
+          - OUT_OF_SERVICE
+      - name: type
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - MOTORBIKE
+          - VAN
+          - TRUCK
+          - SEMI_TRAILER
+      - name: agencyId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: search
+        in: query
+        description: Recherche sur l'immatriculation ou le libellé
+        required: false
+        schema:
+          type: string
+      - name: includeArchived
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageResponseVehicleView"
+    post:
+      tags:
+      - Flotte
+      summary: Enregistrer un véhicule
+      description: "US-FLT-01. Immatriculation unique (409 PLATE_ALREADY_EXISTS),\
+        \ quota VEHICLES (403 QUOTA_EXCEEDED). Rôles : ADMIN, FLEET_MANAGER."
+      operationId: register
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateVehicleRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/VehicleView"
+  /api/v1/tenants/{tenantId}/vehicles/{vehicleId}/return-to-service:
+    post:
+      tags:
+      - Flotte
+      summary: Remettre en service
+      description: → AVAILABLE. Refusé si un document est expiré (422 VEHICLE_DOCUMENT_EXPIRED).
+      operationId: returnToService
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: vehicleId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VehicleStatusRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/VehicleView"
+  /api/v1/tenants/{tenantId}/vehicles/{vehicleId}/out-of-service:
+    post:
+      tags:
+      - Flotte
+      summary: Mettre hors service
+      description: "Motif obligatoire (panne, accident…)."
+      operationId: outOfService
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: vehicleId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VehicleStatusRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/VehicleView"
+  /api/v1/tenants/{tenantId}/vehicles/{vehicleId}/maintenance:
+    post:
+      tags:
+      - Flotte
+      summary: Envoyer en maintenance
+      description: AVAILABLE/IN_USE → MAINTENANCE (409 sinon). US-FLT-02.
+      operationId: maintenance
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: vehicleId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VehicleStatusRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/VehicleView"
+  /api/v1/tenants/{tenantId}/vehicles/{vehicleId}/archive:
+    post:
+      tags:
+      - Flotte
+      summary: Archiver un véhicule
+      description: "RG-FLT-03 : jamais supprimé, passe OUT_OF_SERVICE et archivé ;\
+        \ libère le quota VEHICLES."
+      operationId: archive
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: vehicleId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VehicleStatusRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/VehicleView"
+  /api/v1/tenants/{tenantId}/subscription/change-requests:
+    post:
+      tags:
+      - Abonnement
+      summary: Demander un changement de formule
+      description: "Transmis au commercial dans Odoo (asynchrone). Rôle : ADMIN ;\
+        \ compte actif uniquement."
+      operationId: requestChange
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlanChangeRequest"
+        required: true
+      responses:
+        "202":
+          description: Accepted
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PlanChangeRequestView"
+  /api/v1/tenants/{tenantId}/resubmit:
+    post:
+      tags:
+      - tenant-controller
+      operationId: resubmit
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResubmitRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TenantView"
+  /api/v1/tenants/{tenantId}/my-missions/{missionId}/start:
+    post:
+      tags:
+      - Mes missions (chauffeur)
+      summary: Démarrer la mission
+      description: Le chauffeur doit être en service (422 DRIVER_OFF_DUTY).
+      operationId: start
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: missionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MissionView"
+  /api/v1/tenants/{tenantId}/my-missions/{missionId}/fail:
+    post:
+      tags:
+      - Mes missions (chauffeur)
+      summary: Déclarer l'échec de la mission
+      description: Motif normalisé. US-DRV-09.
+      operationId: fail
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: missionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FailMissionRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MissionView"
+  /api/v1/tenants/{tenantId}/my-missions/{missionId}/decline:
+    post:
+      tags:
+      - Mes missions (chauffeur)
+      summary: Refuser l'affectation
+      description: "Motif obligatoire ; mission → PLANNED, dispatcher alerté. US-DSP-05."
+      operationId: decline
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: missionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReasonRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MissionView"
+  /api/v1/tenants/{tenantId}/my-missions/{missionId}/complete:
+    post:
+      tags:
+      - Mes missions (chauffeur)
+      summary: Terminer la mission
+      description: IN_PROGRESS → COMPLETED.
+      operationId: complete
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: missionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MissionView"
+  /api/v1/tenants/{tenantId}/my-missions/{missionId}/accept:
+    post:
+      tags:
+      - Mes missions (chauffeur)
+      summary: Accepter l'affectation
+      description: Mission → ASSIGNED (RG-DSP-01). Idempotent.
+      operationId: accept
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: missionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MissionView"
+  /api/v1/tenants/{tenantId}/missions:
+    get:
+      tags:
+      - Dispatch
+      summary: Lister les missions
+      description: "Période [from, to] (défaut : aujourd'hui), filtres statut, type,\
+        \ agence. Triées par date et ordre de tournée."
+      operationId: list_1
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - PLANNED
+          - ASSIGNED
+          - IN_PROGRESS
+          - COMPLETED
+          - FAILED
+          - CANCELLED
+      - name: type
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - PICKUP
+          - TRANSFER
+          - DELIVERY
+          - RETURN
+      - name: agencyId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageResponseMissionView"
+    post:
+      tags:
+      - Dispatch
+      summary: Créer une mission
+      description: "PICKUP, TRANSFER, DELIVERY ou RETURN, statut PLANNED. US-DSP-02."
+      operationId: create
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMissionRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MissionView"
+  /api/v1/tenants/{tenantId}/missions/{missionId}/cancel:
+    post:
+      tags:
+      - Dispatch
+      summary: Annuler une mission
+      description: Motif obligatoire ; impossible une fois démarrée (409). US-DSP-10.
+      operationId: cancel
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: missionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReasonRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MissionView"
+  /api/v1/tenants/{tenantId}/missions/{missionId}/assign:
+    post:
+      tags:
+      - Dispatch
+      summary: Affecter chauffeur et véhicule
+      description: |-
+        US-DSP-04. Contrôles bloquants : permis valide (422 LICENSE_EXPIRED), catégorie compatible
+        (422 LICENSE_CATEGORY_MISMATCH), véhicule affectable (422 VEHICLE_NOT_ASSIGNABLE),
+        pas de chevauchement (409 ASSIGNMENT_CONFLICT). Réaffectation : l'ancienne affectation est révoquée.
+      operationId: assign
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: missionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignMissionRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MissionView"
+  /api/v1/tenants/{tenantId}/invitation/accept:
+    post:
+      tags:
+      - tenant-controller
+      operationId: acceptInvitation
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EmployeeView"
+  /api/v1/tenants/{tenantId}/incidents:
+    get:
+      tags:
+      - Incidents
+      summary: Lister les incidents
+      description: Les plus récents d'abord. Un chauffeur ne voit que ses déclarations.
+      operationId: list_2
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - OPEN
+          - ESCALATED
+          - RESOLVED
+      - name: type
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - LOSS
+          - DAMAGE
+          - ABSENT
+          - BREAKDOWN
+          - REFUSAL
+          - DELAY
+          - ACCIDENT
+      - name: vehicleId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: missionId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageResponseIncidentView"
+    post:
+      tags:
+      - Incidents
+      summary: Déclarer un incident
+      description: "BREAKDOWN/ACCIDENT : vehicleId obligatoire, le véhicule passe\
+        \ hors service. Rôles : ADMIN, DISPATCHER, AGENT, FLEET_MANAGER, DRIVER."
+      operationId: report
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportIncidentRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/IncidentView"
+  /api/v1/tenants/{tenantId}/incidents/{incidentId}/resolve:
+    post:
+      tags:
+      - Incidents
+      summary: Résoudre un incident
+      description: "→ RESOLVED avec commentaire. Rôles : ADMIN, DISPATCHER ; FLEET_MANAGER\
+        \ pour panne/accident."
+      operationId: resolve
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: incidentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResolveIncidentRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/IncidentView"
+  /api/v1/tenants/{tenantId}/incidents/{incidentId}/escalate:
+    post:
+      tags:
+      - Incidents
+      summary: Escalader à l'administrateur
+      description: "OPEN → ESCALATED. Rôles : ADMIN, DISPATCHER."
+      operationId: escalate
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: incidentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/IncidentView"
+  /api/v1/tenants/{tenantId}/employees:
+    get:
+      tags:
+      - tenant-controller
+      operationId: employees
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EmployeeView"
+    post:
+      tags:
+      - tenant-controller
+      operationId: invite
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EmployeeView"
+  /api/v1/tenants/{tenantId}/employees/{employeeId}/reactivate:
+    post:
+      tags:
+      - tenant-controller
+      operationId: reactivate
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: employeeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EmployeeView"
+  /api/v1/tenants/{tenantId}/employees/{employeeId}/disable:
+    post:
+      tags:
+      - tenant-controller
+      operationId: disable
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: employeeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EmployeeView"
+  /api/v1/tenants/{tenantId}/drivers:
+    get:
+      tags:
+      - Chauffeurs
+      summary: Lister les chauffeurs
+      description: Filtre facultatif par disponibilité. Triés par nom.
+      operationId: list_3
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: availability
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - OFF_DUTY
+          - AVAILABLE
+          - ON_MISSION
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DriverView"
+    post:
+      tags:
+      - Chauffeurs
+      summary: Créer un dossier chauffeur
+      description: "Pour un employé du tenant de rôle DRIVER (422 EMPLOYEE_NOT_DRIVER,\
+        \ 409 DRIVER_ALREADY_EXISTS). US-FLT-06."
+      operationId: create_1
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDriverRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DriverView"
+  /api/v1/tenants/{tenantId}/drivers/me/shift/start:
+    post:
+      tags:
+      - Chauffeurs
+      summary: Début de service
+      description: "Permis valide (422 LICENSE_EXPIRED), véhicule compatible (422\
+        \ LICENSE_CATEGORY_MISMATCH) et affectable. US-DRV-02."
+      operationId: startShift
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartShiftRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DriverView"
+  /api/v1/tenants/{tenantId}/drivers/me/shift/end:
+    post:
+      tags:
+      - Chauffeurs
+      summary: Fin de service
+      description: Refusée pendant une mission (422 DRIVER_ON_MISSION).
+      operationId: endShift
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DriverView"
+  /api/v1/tenants/{tenantId}/carrier/profile/submit:
+    post:
+      tags:
+      - carrier-configuration-controller
+      operationId: submit
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CarrierProfile"
+  /api/v1/tenants/{tenantId}/carrier/profile/hide:
+    post:
+      tags:
+      - carrier-configuration-controller
+      operationId: hide
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CarrierProfile"
+  /api/v1/tenants/{tenantId}/carrier/hubs:
+    get:
+      tags:
+      - carrier-configuration-controller
+      operationId: hubs
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SiteView"
+    post:
+      tags:
+      - carrier-configuration-controller
+      operationId: openHub
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HubRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SiteView"
+  /api/v1/tenants/{tenantId}/carrier/hubs/{hubId}/close:
+    post:
+      tags:
+      - carrier-configuration-controller
+      operationId: closeHub
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: hubId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SiteView"
+  /api/v1/tenants/{tenantId}/carrier/coverage-zones:
+    get:
+      tags:
+      - carrier-configuration-controller
+      operationId: zones
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ZoneView"
+    post:
+      tags:
+      - carrier-configuration-controller
+      operationId: defineZone
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ZoneRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ZoneView"
+  /api/v1/tenants/{tenantId}/carrier/agencies:
+    get:
+      tags:
+      - carrier-configuration-controller
+      operationId: agencies
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SiteView"
+    post:
+      tags:
+      - carrier-configuration-controller
+      operationId: openAgency
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgencyRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SiteView"
+  /api/v1/tenants/{tenantId}/carrier/agencies/{agencyId}/close:
+    post:
+      tags:
+      - carrier-configuration-controller
+      operationId: closeAgency
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: agencyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SiteView"
+  /api/v1/support-tickets:
+    get:
+      tags:
+      - Support
+      summary: Mes tickets
+      operationId: mine
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SupportTicketView"
+    post:
+      tags:
+      - Support
+      summary: Ouvrir un ticket
+      description: Transmis à Odoo par l'outbox ; numéro Odoo disponible ensuite.
+      operationId: open
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpenTicketRequest"
+        required: true
+      responses:
+        "202":
+          description: Accepted
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SupportTicketView"
+  /api/v1/integration/shipment-requests:
+    post:
+      tags:
+      - integration-controller
+      summary: Créer une demande d'expédition
+      description: "Droit bookings:write. En-tête Idempotency-Key obligatoire : rejouer\
+        \ la même clé renvoie la demande initiale (200) ; une nouvelle demande renvoie\
+        \ 201."
+      operationId: create_2
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApiShipmentRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ShipmentRequestView"
+  /api/v1/customers/register/individual:
+    post:
+      tags:
+      - customer-controller
+      operationId: registerIndividual
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterIndividualRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CustomerProfile"
+  /api/v1/customers/register/business:
+    post:
+      tags:
+      - customer-controller
+      operationId: registerBusiness
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterBusinessRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CustomerProfile"
+  /api/v1/customers/me:
+    get:
+      tags:
+      - customer-controller
+      operationId: me_1
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CustomerProfile"
+    post:
+      tags:
+      - customer-controller
+      operationId: createProfile
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConsentRequest"
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CustomerProfile"
+  /api/v1/customers/me/organization/shipment-requests:
+    get:
+      tags:
+      - b-2b-organization-controller
+      operationId: shipmentRequests
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: batchId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: search
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageResponseShipmentRequestView"
+    post:
+      tags:
+      - b-2b-organization-controller
+      summary: Créer une expédition unitaire
+      description: "Un seul colis saisi à la main (canal MANUAL), sans fichier. Ré\
+        férence générée si absente. OWNER, MEMBER."
+      operationId: createShipment
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManualShipmentRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ShipmentRequestView"
+  /api/v1/customers/me/organization/shipment-requests/{requestId}/cancel:
+    post:
+      tags:
+      - b-2b-organization-controller
+      summary: Annuler une demande
+      description: READY → CANCELLED ; 409 si déjà réservée ou annulée.
+      operationId: cancel_1
+      parameters:
+      - name: requestId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: version
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ShipmentRequestView"
+  /api/v1/customers/me/organization/shipment-imports:
+    get:
+      tags:
+      - b-2b-organization-controller
+      operationId: batches
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageResponseShipmentImportBatchView"
+    post:
+      tags:
+      - b-2b-organization-controller
+      summary: Importer un fichier CSV d'expéditions
+      description: "Validation ligne par ligne ; idempotent par référence commande\
+        \ (CA5). OWNER, MEMBER."
+      operationId: importShipments
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShipmentImportRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ShipmentImportBatchView"
+  /api/v1/customers/me/organization/recipients:
+    get:
+      tags:
+      - b-2b-organization-controller
+      summary: Carnet de destinataires
+      description: "Recherche sur nom, téléphone, ville. OWNER, MEMBER."
+      operationId: recipients
+      parameters:
+      - name: search
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageResponseAddressView"
+    post:
+      tags:
+      - b-2b-organization-controller
+      summary: Ajouter un destinataire
+      description: 409 DUPLICATE_RECIPIENT si nom + téléphone + adresse existent déjà.
+      operationId: addRecipient
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecipientRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AddressView"
+  /api/v1/customers/me/organization/recipients/import:
+    post:
+      tags:
+      - b-2b-organization-controller
+      summary: Importer des destinataires (CSV)
+      description: Doublons ignorés et comptés ; erreurs ligne/colonne/motif.
+      operationId: importRecipients
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CsvUploadRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/RecipientImportReport"
+  /api/v1/customers/me/organization/members:
+    get:
+      tags:
+      - customer-controller
+      operationId: members
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MemberView"
+    post:
+      tags:
+      - customer-controller
+      operationId: inviteMember
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteMemberRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MemberView"
+  /api/v1/customers/me/organization/api-keys:
+    get:
+      tags:
+      - b-2b-organization-controller
+      operationId: apiKeys
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ApiKeyView"
+    post:
+      tags:
+      - b-2b-organization-controller
+      summary: Créer une clé d'API
+      description: La valeur (secret) n'est renvoyée qu'une fois. OWNER.
+      operationId: createApiKey
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateApiKeyRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CreatedApiKey"
+  /api/v1/customers/me/organization/api-keys/{keyId}/revoke:
+    post:
+      tags:
+      - b-2b-organization-controller
+      summary: Révoquer une clé d'API
+      description: Refusée immédiatement aux appels suivants. OWNER.
+      operationId: revokeApiKey
+      parameters:
+      - name: keyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiKeyView"
+  /api/v1/customers/me/addresses:
+    get:
+      tags:
+      - customer-controller
+      operationId: addresses
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AddressView"
+    post:
+      tags:
+      - customer-controller
+      operationId: addAddress
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddressRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AddressView"
+  /api/v1/carriers/register:
+    post:
+      tags:
+      - carrier-controller
+      operationId: register_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CarrierRegistration"
+  /api/v1/auth/refresh:
+    post:
+      tags:
+      - identity-controller
+      operationId: refresh
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AuthTokens"
+  /api/v1/auth/password:
+    post:
+      tags:
+      - identity-controller
+      operationId: changePassword
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+        required: true
+      responses:
+        "204":
+          description: No Content
+  /api/v1/auth/logout:
+    post:
+      tags:
+      - identity-controller
+      operationId: logout
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+        required: true
+      responses:
+        "204":
+          description: No Content
+  /api/v1/auth/login:
+    post:
+      tags:
+      - identity-controller
+      operationId: login
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AuthTokens"
+  /api/v1/auth/activate:
+    post:
+      tags:
+      - identity-controller
+      operationId: activate_2
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActivateRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AuthTokens"
+  /internal/tenants/{tenantId}:
+    get:
+      tags:
+      - Interne Odoo — tenants
+      summary: Lire un tenant
+      description: 404 si inconnu.
+      operationId: get_2
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TenantView"
+      security:
+      - internalApiKey: []
+  /internal/tenants/{tenantId}/usage:
+    get:
+      tags:
+      - Interne Odoo — abonnement
+      summary: Consommation comparée aux quotas (US-LFA-11)
+      description: "Utilisateurs, véhicules, expéditions du mois, appels API, jetons\
+        \ IA. 404 tenant inconnu."
+      operationId: usage
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TenantUsageView"
+      security:
+      - internalApiKey: []
+  /internal/tenants/pending:
+    get:
+      tags:
+      - Interne Odoo — tenants
+      summary: Inscriptions en attente de validation (UNDER_REVIEW)
+      operationId: pending
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TenantView"
+      security:
+      - internalApiKey: []
+  /internal/odoo/outbox:
+    get:
+      tags:
+      - Interne Odoo — outbox
+      summary: Événements de l'outbox
+      description: "Filtre optionnel status = PENDING, FAILED, DEAD ou SENT ; 200\
+        \ au plus."
+      operationId: list_4
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OutboxEventView"
+  /internal/odoo/outbox/stats:
+    get:
+      tags:
+      - Interne Odoo — outbox
+      summary: Compteurs par statut
+      description: Un nombre de DEAD supérieur à zéro demande une intervention.
+      operationId: stats
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/OutboxStats"
+  /internal/carriers/pending:
+    get:
+      tags:
+      - carrier-internal-controller
+      operationId: pending_1
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CarrierProfile"
+  /api/v1/tenants/{tenantId}:
+    get:
+      tags:
+      - tenant-controller
+      operationId: get_3
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TenantView"
+  /api/v1/tenants/{tenantId}/vehicles/document-alerts:
+    get:
+      tags:
+      - Flotte
+      summary: Alertes documentaires des véhicules
+      description: Assurance / contrôle technique expirant sous N jours (défaut 30)
+        ou expirés. US-FLT-04.
+      operationId: documentAlerts
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: withinDays
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DocumentAlert"
+  /api/v1/tenants/{tenantId}/subscription/usage:
+    get:
+      tags:
+      - Abonnement
+      summary: Consommation des quotas
+      description: "Jauges USERS, VEHICLES, SHIPMENTS… Rôles : ADMIN, ACCOUNTANT."
+      operationId: usage_1
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/QuotaUsageView"
+  /api/v1/tenants/{tenantId}/operations/overview:
+    get:
+      tags:
+      - Dispatch
+      summary: Tableau de bord des opérations
+      description: "Missions du jour par statut, missions à planifier, flotte, chauffeurs,\
+        \ incidents ouverts, alertes documentaires."
+      operationId: overview
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: date
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/OperationsOverview"
+  /api/v1/tenants/{tenantId}/my-missions:
+    get:
+      tags:
+      - Mes missions (chauffeur)
+      summary: Mes missions
+      description: "Période [from, to] (défaut : aujourd'hui), dans l'ordre de tourné\
+        e. US-DRV-03."
+      operationId: list_5
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MissionView"
+  /api/v1/tenants/{tenantId}/missions/{missionId}:
+    get:
+      tags:
+      - Dispatch
+      summary: Détail d'une mission
+      description: Avec l'historique des affectations.
+      operationId: get_4
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: missionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MissionView"
+  /api/v1/tenants/{tenantId}/incidents/{incidentId}:
+    get:
+      tags:
+      - Incidents
+      summary: Détail d'un incident
+      operationId: get_5
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: incidentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/IncidentView"
+  /api/v1/tenants/{tenantId}/drivers/me:
+    get:
+      tags:
+      - Chauffeurs
+      summary: Mon dossier chauffeur
+      description: Rôle DRIVER.
+      operationId: me_2
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DriverView"
+  /api/v1/tenants/{tenantId}/drivers/license-alerts:
+    get:
+      tags:
+      - Chauffeurs
+      summary: Alertes d'expiration des permis
+      description: Sous N jours (défaut 30) ou expirés. US-FLT-06.
+      operationId: licenseAlerts
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: withinDays
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DocumentAlert"
+  /api/v1/tenants/{tenantId}/audit-events:
+    get:
+      tags:
+      - Audit
+      summary: Journal d'audit
+      description: "Du plus récent au plus ancien. Rôle : ADMIN. US-ADM-11."
+      operationId: list_6
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: action
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageResponseAuditEventView"
+  /api/v1/tenants/mine:
+    get:
+      tags:
+      - tenant-controller
+      operationId: mine_1
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MyTenantView"
+  /api/v1/support-tickets/{ticketId}:
+    get:
+      tags:
+      - Support
+      summary: Détail d'un de mes tickets
+      description: 404 si le ticket appartient à un autre utilisateur.
+      operationId: one
+      parameters:
+      - name: ticketId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SupportTicketView"
+  /api/v1/public/marketplace/carriers:
+    get:
+      tags:
+      - marketplace-catalog-controller
+      summary: Rechercher des transporteurs
+      description: "Transporteurs PUBLISHED dont l'entreprise est active (RG-VIS-01).\
+        \ Filtres : texte, ville ou région desservie (zones exclues respectées, RG-VIS-02),\
+        \ type de service, collecte à domicile, dépôt relais, paiement à la livraison,\
+        \ note minimale. Tri : RATING (défaut), DELAY, NAME."
+      operationId: search
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: city
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: serviceType
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: homePickup
+        in: query
+        required: false
+        schema:
+          type: boolean
+      - name: relayDropoff
+        in: query
+        required: false
+        schema:
+          type: boolean
+      - name: cod
+        in: query
+        required: false
+        schema:
+          type: boolean
+      - name: minRating
+        in: query
+        required: false
+        schema:
+          type: number
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          default: RATING
+          enum:
+          - RATING
+          - DELAY
+          - NAME
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageResponsePublicCarrierCard"
+  /api/v1/public/marketplace/carriers/{carrierId}:
+    get:
+      tags:
+      - marketplace-catalog-controller
+      summary: Fiche publique d'un transporteur
+      description: "Description, contacts publics, horaires, conditions générales,\
+        \ zones, offres publiées, capacités de flotte agrégées (sans véhicule individuel)\
+        \ et avis approuvés."
+      operationId: carrier
+      parameters:
+      - name: carrierId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "404":
+          description: "Transporteur inconnu, non publié ou entreprise inactive"
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PublicCarrierDetail"
+  /api/v1/integration/shipment-requests/{orderReference}:
+    get:
+      tags:
+      - integration-controller
+      summary: Lire une demande par référence commande
+      description: Droit tracking:read.
+      operationId: get_6
+      parameters:
+      - name: orderReference
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ShipmentRequestView"
+  /api/v1/integration/me:
+    get:
+      tags:
+      - integration-controller
+      summary: Vérifier une clé d'API
+      description: Renvoie l'organisation et les droits de la clé.
+      operationId: me_3
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties: {}
+  /api/v1/customers/me/organization/shipment-imports/{batchId}:
+    get:
+      tags:
+      - b-2b-organization-controller
+      operationId: batch
+      parameters:
+      - name: batchId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ShipmentImportBatchView"
+  /api/v1/customers/me/organization/shipment-imports/{batchId}/errors.csv:
+    get:
+      tags:
+      - b-2b-organization-controller
+      summary: "Rapport d'erreurs d'un lot (CSV : ligne ; colonne ; motif)"
+      operationId: errorReport
+      parameters:
+      - name: batchId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: string
+  /api/v1/customers/me/organization/shipment-imports/template:
+    get:
+      tags:
+      - b-2b-organization-controller
+      summary: Modèle CSV d'import d'expéditions
+      operationId: template
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: string
+  /api/v1/customers/me/organization/dashboard:
+    get:
+      tags:
+      - b-2b-organization-controller
+      summary: Tableau de bord
+      description: "Période [from, to] (30 derniers jours par défaut, 366 jours max)."
+      operationId: dashboard
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/B2bDashboardView"
+  /api/v1/customers/me/organization/dashboard/export.csv:
+    get:
+      tags:
+      - b-2b-organization-controller
+      summary: Export CSV des expéditions de la période (journalisé)
+      operationId: export
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: string
+  /api/v1/customers/me/organization/cod:
+    get:
+      tags:
+      - b-2b-organization-controller
+      summary: Suivi des montants contre-remboursement (COD)
+      operationId: cod
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CodLineView"
+  /api/v1/carriers/published:
+    get:
+      tags:
+      - carrier-controller
+      operationId: published
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CarrierProfile"
+  /api/v1/tenants/{tenantId}/carrier/coverage-zones/{zoneId}:
+    delete:
+      tags:
+      - carrier-configuration-controller
+      operationId: deleteZone
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: zoneId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+  /api/v1/customers/me/organization/recipients/{recipientId}:
+    delete:
+      tags:
+      - b-2b-organization-controller
+      summary: Retirer un destinataire du carnet
+      description: "Archivage : l'adresse reste liée aux réservations passées."
+      operationId: archiveRecipient
+      parameters:
+      - name: recipientId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+  /api/v1/customers/me/organization/members/{memberId}:
+    delete:
+      tags:
+      - customer-controller
+      operationId: removeMember
+      parameters:
+      - name: memberId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MemberView"
+components:
+  schemas:
+    EntitlementsRequest:
+      type: object
+      properties:
+        entitlementVersion:
+          type: integer
+          format: int32
+          exclusiveMinimum: 0
+        odooSubscriptionRef:
+          type: string
+          maxLength: 50
+          minLength: 0
+        planCode:
+          type: string
+          maxLength: 30
+          minLength: 0
+          pattern: "[A-Z0-9_]+"
+        status:
+          type: string
+          minLength: 1
+          pattern: TRIAL|ACTIVE|PAST_DUE|SUSPENDED|CANCELLED
+        features:
+          type: object
+          additionalProperties:
+            type: boolean
+        quotas:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        validFrom:
+          type: string
+          format: date-time
+        validTo:
+          type: string
+          format: date-time
+        graceUntil:
+          type: string
+          format: date-time
+      required:
+      - entitlementVersion
+      - planCode
+      - status
+      - validFrom
+    EntitlementSyncResult:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+        outcome:
+          type: string
+        receivedVersion:
+          type: integer
+          format: int32
+        currentVersion:
+          type: integer
+          format: int32
+    TicketStatusUpdateRequest:
+      type: object
+      properties:
+        status:
+          type: string
+          minLength: 1
+          pattern: OPEN|IN_PROGRESS|WAITING_CUSTOMER|ESCALATED|RESOLVED|CLOSED
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+      - status
+      - updatedAt
+    TicketStatusSyncResult:
+      type: object
+      properties:
+        odooTicketId:
+          type: string
+        outcome:
+          type: string
+        status:
+          type: string
+    UpdateVehicleRequest:
+      type: object
+      properties:
+        label:
+          type: string
+          maxLength: 100
+          minLength: 0
+        maxWeightKg:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 99999999.99
+        maxVolumeM3:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 99999999.99
+        agencyId:
+          type: string
+          format: uuid
+        equipment:
+          type: array
+          items:
+            type: string
+            maxLength: 40
+            minLength: 0
+          maxItems: 20
+          minItems: 0
+        insuranceExpiry:
+          type: string
+          format: date
+        inspectionExpiry:
+          type: string
+          format: date
+        version:
+          type: integer
+          format: int64
+          description: Version lue (verrou optimiste)
+          example: 0
+      required:
+      - maxVolumeM3
+      - maxWeightKg
+      - version
+    VehicleView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        plateNumber:
+          type: string
+        label:
+          type: string
+        type:
+          type: string
+          enum:
+          - MOTORBIKE
+          - VAN
+          - TRUCK
+          - SEMI_TRAILER
+        maxWeightKg:
+          type: number
+        maxVolumeM3:
+          type: number
+        agencyId:
+          type: string
+          format: uuid
+        equipment:
+          type: array
+          items:
+            type: string
+        insuranceExpiry:
+          type: string
+          format: date
+        inspectionExpiry:
+          type: string
+          format: date
+        status:
+          type: string
+          enum:
+          - AVAILABLE
+          - IN_USE
+          - MAINTENANCE
+          - OUT_OF_SERVICE
+        documentsValid:
+          type: boolean
+        assignable:
+          type: boolean
+        archivedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+    SettingsRequest:
+      type: object
+      properties:
+        defaultCurrency:
+          type: string
+          minLength: 1
+          pattern: "[A-Z]{3}"
+        timezone:
+          type: string
+          maxLength: 50
+          minLength: 0
+        defaultLocale:
+          type: string
+          minLength: 1
+          pattern: fr|ar|en
+        autoAcceptBookings:
+          type: boolean
+      required:
+      - defaultCurrency
+      - defaultLocale
+      - timezone
+    TenantView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        status:
+          type: string
+        odooRef:
+          type: string
+        rejectionReason:
+          type: string
+        submittedAt:
+          type: string
+          format: date-time
+        activatedAt:
+          type: string
+          format: date-time
+        defaultCurrency:
+          type: string
+        timezone:
+          type: string
+        defaultLocale:
+          type: string
+        autoAcceptBookings:
+          type: boolean
+        suspensionReason:
+          type: string
+    RescheduleMissionRequest:
+      type: object
+      properties:
+        scheduledDate:
+          type: string
+          format: date
+        routeOrder:
+          type: integer
+          format: int32
+          minimum: 0
+        windowStart:
+          type: string
+          format: date-time
+        windowEnd:
+          type: string
+          format: date-time
+        label:
+          type: string
+          maxLength: 200
+          minLength: 0
+        version:
+          type: integer
+          format: int64
+      required:
+      - scheduledDate
+      - version
+    AssignmentView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        driverId:
+          type: string
+          format: uuid
+        driverName:
+          type: string
+        vehicleId:
+          type: string
+          format: uuid
+        vehiclePlate:
+          type: string
+        status:
+          type: string
+          enum:
+          - PROPOSED
+          - ACCEPTED
+          - DECLINED
+          - REVOKED
+        assignedByEmployeeId:
+          type: string
+          format: uuid
+        assignedAt:
+          type: string
+          format: date-time
+        respondedAt:
+          type: string
+          format: date-time
+        declineReason:
+          type: string
+    MissionView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum:
+          - PICKUP
+          - TRANSFER
+          - DELIVERY
+          - RETURN
+        status:
+          type: string
+          enum:
+          - PLANNED
+          - ASSIGNED
+          - IN_PROGRESS
+          - COMPLETED
+          - FAILED
+          - CANCELLED
+        label:
+          type: string
+        agencyId:
+          type: string
+          format: uuid
+        scheduledDate:
+          type: string
+          format: date
+        windowStart:
+          type: string
+          format: date-time
+        windowEnd:
+          type: string
+          format: date-time
+        routeOrder:
+          type: integer
+          format: int32
+        transportLegId:
+          type: string
+          format: uuid
+        failureReason:
+          type: string
+        cancelReason:
+          type: string
+        parcelCount:
+          type: integer
+          format: int32
+        assignment:
+          $ref: "#/components/schemas/AssignmentView"
+        history:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssignmentView"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+    RoleRequest:
+      type: object
+      properties:
+        role:
+          type: string
+          enum:
+          - ADMIN
+          - SALES
+          - DISPATCHER
+          - AGENT
+          - ACCOUNTANT
+          - FLEET_MANAGER
+          - DRIVER
+        agencyId:
+          type: string
+          format: uuid
+      required:
+      - role
+    EmployeeView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        email:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        role:
+          type: string
+          enum:
+          - ADMIN
+          - SALES
+          - DISPATCHER
+          - AGENT
+          - ACCOUNTANT
+          - FLEET_MANAGER
+          - DRIVER
+        agencyId:
+          type: string
+          format: uuid
+        status:
+          type: string
+        invitedAt:
+          type: string
+          format: date-time
+        joinedAt:
+          type: string
+          format: date-time
+    UpdateDriverRequest:
+      type: object
+      properties:
+        licenseNumber:
+          type: string
+          maxLength: 50
+          minLength: 0
+        licenseCategories:
+          type: array
+          items:
+            type: string
+            maxLength: 2
+            minLength: 0
+          maxItems: 5
+          minItems: 0
+        licenseExpiry:
+          type: string
+          format: date
+        skills:
+          type: array
+          items:
+            type: string
+            maxLength: 40
+            minLength: 0
+          maxItems: 20
+          minItems: 0
+        version:
+          type: integer
+          format: int64
+      required:
+      - version
+    DriverView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        employeeId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+        employeeStatus:
+          type: string
+        agencyId:
+          type: string
+          format: uuid
+        licenseNumber:
+          type: string
+        licenseCategories:
+          type: array
+          items:
+            type: string
+        licenseExpiry:
+          type: string
+          format: date
+        licenseValid:
+          type: boolean
+        currentVehicleId:
+          type: string
+          format: uuid
+        currentVehiclePlate:
+          type: string
+        availability:
+          type: string
+          enum:
+          - OFF_DUTY
+          - AVAILABLE
+          - ON_MISSION
+        skills:
+          type: array
+          items:
+            type: string
+        version:
+          type: integer
+          format: int64
+    AssignVehicleRequest:
+      type: object
+      properties:
+        vehicleId:
+          type: string
+          format: uuid
+    OpeningSlot:
+      type: object
+      properties:
+        day:
+          type: string
+        opens:
+          type: string
+          format: time-local
+        closes:
+          type: string
+          format: time-local
+    ProfileRequest:
+      type: object
+      properties:
+        displayName:
+          type: string
+          maxLength: 200
+          minLength: 0
+        description:
+          type: string
+          maxLength: 5000
+          minLength: 0
+        logoUrl:
+          type: string
+          maxLength: 500
+          minLength: 0
+          pattern: https://.+
+        publicEmail:
+          type: string
+          format: email
+          maxLength: 255
+          minLength: 0
+        publicPhone:
+          type: string
+          maxLength: 30
+          minLength: 0
+        openingHours:
+          type: array
+          items:
+            $ref: "#/components/schemas/OpeningSlot"
+          maxItems: 21
+          minItems: 0
+        terms:
+          type: string
+          maxLength: 20000
+          minLength: 0
+      required:
+      - displayName
+    CarrierProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        legalName:
+          type: string
+        displayName:
+          type: string
+        description:
+          type: string
+        logoUrl:
+          type: string
+        publicEmail:
+          type: string
+        publicPhone:
+          type: string
+        openingHours:
+          type: array
+          items:
+            $ref: "#/components/schemas/OpeningSlot"
+        terms:
+          type: string
+        ratingAvg:
+          type: number
+        ratingCount:
+          type: integer
+          format: int32
+        marketplaceStatus:
+          type: string
+    AddressRequest:
+      type: object
+      properties:
+        label:
+          type: string
+          maxLength: 100
+          minLength: 0
+        contactName:
+          type: string
+          maxLength: 150
+          minLength: 0
+        contactPhone:
+          type: string
+          maxLength: 30
+          minLength: 0
+        line1:
+          type: string
+          maxLength: 255
+          minLength: 0
+        line2:
+          type: string
+          maxLength: 255
+          minLength: 0
+        city:
+          type: string
+          maxLength: 100
+          minLength: 0
+        region:
+          type: string
+          maxLength: 100
+          minLength: 0
+        postalCode:
+          type: string
+          maxLength: 20
+          minLength: 0
+        countryCode:
+          type: string
+          minLength: 1
+          pattern: "[A-Z]{2}"
+        latitude:
+          type: number
+          maximum: 90
+          minimum: -90
+        longitude:
+          type: number
+          maximum: 180
+          minimum: -180
+      required:
+      - city
+      - countryCode
+      - line1
+    OrganizationRequest:
+      type: object
+      properties:
+        legalName:
+          type: string
+          maxLength: 200
+          minLength: 0
+        taxId:
+          type: string
+          maxLength: 50
+          minLength: 0
+        billingEmail:
+          type: string
+          format: email
+          maxLength: 255
+          minLength: 0
+        businessType:
+          type: string
+          pattern: COMPANY|ECOMMERCE|IMPORT_EXPORT_AGENT|FREIGHT_FORWARDER|INDUSTRIAL|OTHER
+        billingAddress:
+          $ref: "#/components/schemas/AddressRequest"
+      required:
+      - legalName
+      - taxId
+    AddressView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+        contactName:
+          type: string
+        contactPhone:
+          type: string
+        line1:
+          type: string
+        line2:
+          type: string
+        city:
+          type: string
+        region:
+          type: string
+        postalCode:
+          type: string
+        countryCode:
+          type: string
+        latitude:
+          type: number
+        longitude:
+          type: number
+        favorite:
+          type: boolean
+    CustomerProfile:
+      type: object
+      properties:
+        customerId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        email:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        type:
+          type: string
+        organizationRole:
+          type: string
+        marketingConsent:
+          type: boolean
+        organization:
+          $ref: "#/components/schemas/OrganizationView"
+        membershipStatus:
+          type: string
+    OrganizationView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        legalName:
+          type: string
+        taxId:
+          type: string
+        billingEmail:
+          type: string
+        billingAddressId:
+          type: string
+          format: uuid
+        businessType:
+          type: string
+        billingAddress:
+          $ref: "#/components/schemas/AddressView"
+    ChangeMemberRoleRequest:
+      type: object
+      properties:
+        role:
+          type: string
+          minLength: 1
+          pattern: OWNER|MEMBER
+      required:
+      - role
+    MemberView:
+      type: object
+      properties:
+        customerId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        email:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        organizationRole:
+          type: string
+        accountStatus:
+          type: string
+        membershipStatus:
+          type: string
+        removedAt:
+          type: string
+          format: date-time
+    ConsentRequest:
+      type: object
+      properties:
+        marketingConsent:
+          type: boolean
+    UpdateProfileRequest:
+      type: object
+      properties:
+        firstName:
+          type: string
+          maxLength: 100
+          minLength: 0
+        lastName:
+          type: string
+          maxLength: 100
+          minLength: 0
+        phone:
+          type: string
+          maxLength: 30
+          minLength: 0
+        locale:
+          type: string
+          maxLength: 10
+          minLength: 0
+    UserView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        phone:
+          type: string
+        locale:
+          type: string
+        status:
+          type: string
+    ProvisionRequest:
+      type: object
+      properties:
+        provisioningKey:
+          type: string
+          maxLength: 100
+          minLength: 0
+        odooRef:
+          type: string
+          maxLength: 50
+          minLength: 0
+        name:
+          type: string
+          maxLength: 200
+          minLength: 0
+        adminEmail:
+          type: string
+          format: email
+          maxLength: 255
+          minLength: 0
+        adminLocale:
+          type: string
+          pattern: fr|ar|en
+      required:
+      - adminEmail
+      - name
+      - odooRef
+      - provisioningKey
+    SuspendRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          pattern: UNPAID|NON_COMPLIANCE|SANCTION|OTHER
+    RejectRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 2000
+          minLength: 0
+      required:
+      - reason
+    ApproveRequest:
+      type: object
+      properties:
+        odooRef:
+          type: string
+          maxLength: 50
+          minLength: 0
+      required:
+      - odooRef
+    OutboxEventView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+        eventVersion:
+          type: integer
+          format: int32
+        aggregateType:
+          type: string
+        aggregateId:
+          type: string
+          format: uuid
+        status:
+          type: string
+        attempts:
+          type: integer
+          format: int32
+        nextAttemptAt:
+          type: string
+          format: date-time
+        lastError:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        sentAt:
+          type: string
+          format: date-time
+        correlationId:
+          type: string
+    RelayReport:
+      type: object
+      properties:
+        sent:
+          type: integer
+          format: int32
+        failed:
+          type: integer
+          format: int32
+        dead:
+          type: integer
+          format: int32
+    CreateVehicleRequest:
+      type: object
+      properties:
+        plateNumber:
+          type: string
+          example: 12345-A-6
+          maxLength: 20
+          minLength: 0
+        label:
+          type: string
+          example: Renault Master
+          maxLength: 100
+          minLength: 0
+        type:
+          type: string
+          enum:
+          - MOTORBIKE
+          - VAN
+          - TRUCK
+          - SEMI_TRAILER
+        maxWeightKg:
+          type: number
+          example: 1200
+          exclusiveMinimum: 0
+          maximum: 99999999.99
+        maxVolumeM3:
+          type: number
+          example: 12.5
+          exclusiveMinimum: 0
+          maximum: 99999999.99
+        agencyId:
+          type: string
+          format: uuid
+        equipment:
+          type: array
+          items:
+            type: string
+            maxLength: 40
+            minLength: 0
+          maxItems: 20
+          minItems: 0
+        insuranceExpiry:
+          type: string
+          format: date
+        inspectionExpiry:
+          type: string
+          format: date
+      required:
+      - maxVolumeM3
+      - maxWeightKg
+      - plateNumber
+      - type
+    VehicleStatusRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 200
+          minLength: 0
+        version:
+          type: integer
+          format: int64
+    PlanChangeRequest:
+      type: object
+      properties:
+        requestedPlanCode:
+          type: string
+          maxLength: 30
+          minLength: 0
+          pattern: "[A-Za-z0-9_-]+"
+        comment:
+          type: string
+          maxLength: 1000
+          minLength: 0
+      required:
+      - requestedPlanCode
+    PlanChangeRequestView:
+      type: object
+      properties:
+        requestId:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        currentPlanCode:
+          type: string
+        requestedPlanCode:
+          type: string
+        status:
+          type: string
+        requestedAt:
+          type: string
+          format: date-time
+    ResubmitRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          minLength: 0
+    FailMissionRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          enum:
+          - ABSENT
+          - WRONG_ADDRESS
+          - REFUSED
+          - ACCESS_DENIED
+          - COD_UNAVAILABLE
+          - DAMAGED
+          - OTHER
+      required:
+      - reason
+    ReasonRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 200
+          minLength: 0
+      required:
+      - reason
+    CreateMissionRequest:
+      type: object
+      properties:
+        type:
+          type: string
+          enum:
+          - PICKUP
+          - TRANSFER
+          - DELIVERY
+          - RETURN
+        scheduledDate:
+          type: string
+          format: date
+          example: 2026-12-16
+        label:
+          type: string
+          example: Tournée Casablanca Nord
+          maxLength: 200
+          minLength: 0
+        agencyId:
+          type: string
+          format: uuid
+        windowStart:
+          type: string
+          format: date-time
+        windowEnd:
+          type: string
+          format: date-time
+        routeOrder:
+          type: integer
+          format: int32
+          minimum: 0
+        transportLegId:
+          type: string
+          format: uuid
+      required:
+      - scheduledDate
+      - type
+    AssignMissionRequest:
+      type: object
+      properties:
+        driverId:
+          type: string
+          format: uuid
+        vehicleId:
+          type: string
+          format: uuid
+        directAcceptance:
+          type: boolean
+          default: false
+        version:
+          type: integer
+          format: int64
+      required:
+      - driverId
+    ReportIncidentRequest:
+      type: object
+      properties:
+        type:
+          type: string
+          enum:
+          - LOSS
+          - DAMAGE
+          - ABSENT
+          - BREAKDOWN
+          - REFUSAL
+          - DELAY
+          - ACCIDENT
+        description:
+          type: string
+          example: "Crevaison sur l'A7, dépanneuse appelée"
+          maxLength: 2000
+          minLength: 0
+        vehicleId:
+          type: string
+          format: uuid
+        missionId:
+          type: string
+          format: uuid
+        shipmentId:
+          type: string
+          format: uuid
+        evidenceUrls:
+          type: array
+          items:
+            type: string
+            maxLength: 500
+            minLength: 0
+            pattern: ^https://.+
+          maxItems: 10
+          minItems: 0
+      required:
+      - description
+      - type
+    IncidentView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum:
+          - LOSS
+          - DAMAGE
+          - ABSENT
+          - BREAKDOWN
+          - REFUSAL
+          - DELAY
+          - ACCIDENT
+        status:
+          type: string
+          enum:
+          - OPEN
+          - ESCALATED
+          - RESOLVED
+        description:
+          type: string
+        vehicleId:
+          type: string
+          format: uuid
+        missionId:
+          type: string
+          format: uuid
+        shipmentId:
+          type: string
+          format: uuid
+        evidenceUrls:
+          type: array
+          items:
+            type: string
+        reportedByEmployeeId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        escalatedAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: string
+          format: date-time
+        resolutionNote:
+          type: string
+    ResolveIncidentRequest:
+      type: object
+      properties:
+        note:
+          type: string
+          maxLength: 2000
+          minLength: 0
+      required:
+      - note
+    InviteRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          minLength: 0
+        role:
+          type: string
+          enum:
+          - ADMIN
+          - SALES
+          - DISPATCHER
+          - AGENT
+          - ACCOUNTANT
+          - FLEET_MANAGER
+          - DRIVER
+        agencyId:
+          type: string
+          format: uuid
+        locale:
+          type: string
+          pattern: fr|ar|en
+      required:
+      - email
+      - role
+    CreateDriverRequest:
+      type: object
+      properties:
+        employeeId:
+          type: string
+          format: uuid
+        licenseNumber:
+          type: string
+          example: B-123456
+          maxLength: 50
+          minLength: 0
+        licenseCategories:
+          type: array
+          example:
+          - B
+          - C
+          items:
+            type: string
+            maxLength: 2
+            minLength: 0
+          maxItems: 5
+          minItems: 0
+        licenseExpiry:
+          type: string
+          format: date
+        skills:
+          type: array
+          items:
+            type: string
+            maxLength: 40
+            minLength: 0
+          maxItems: 20
+          minItems: 0
+      required:
+      - employeeId
+    StartShiftRequest:
+      type: object
+      properties:
+        vehicleId:
+          type: string
+          format: uuid
+    HubRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          minLength: 0
+        code:
+          type: string
+          maxLength: 30
+          minLength: 0
+        address:
+          $ref: "#/components/schemas/AddressRequest"
+        capacityM3:
+          type: number
+          exclusiveMinimum: 0
+      required:
+      - address
+      - code
+      - name
+    Address:
+      type: object
+      properties:
+        line1:
+          type: string
+        line2:
+          type: string
+        city:
+          type: string
+        region:
+          type: string
+        postalCode:
+          type: string
+        countryCode:
+          type: string
+        latitude:
+          type: number
+        longitude:
+          type: number
+    SiteView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+        name:
+          type: string
+        code:
+          type: string
+        address:
+          $ref: "#/components/schemas/Address"
+        relayPoint:
+          type: boolean
+        capacityM3:
+          type: number
+        status:
+          type: string
+    ZoneRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+          minLength: 0
+        countryCode:
+          type: string
+          minLength: 1
+          pattern: "[A-Z]{2}"
+        region:
+          type: string
+          maxLength: 100
+          minLength: 0
+        city:
+          type: string
+          maxLength: 100
+          minLength: 0
+        postalCodes:
+          type: array
+          items:
+            type: string
+            maxLength: 10
+            minLength: 0
+          maxItems: 500
+          minItems: 0
+        excluded:
+          type: boolean
+      required:
+      - countryCode
+      - name
+    ZoneView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        countryCode:
+          type: string
+        region:
+          type: string
+        city:
+          type: string
+        postalCodes:
+          type: array
+          items:
+            type: string
+        excluded:
+          type: boolean
+    AgencyRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          minLength: 0
+        code:
+          type: string
+          maxLength: 30
+          minLength: 0
+        address:
+          $ref: "#/components/schemas/AddressRequest"
+        relayPoint:
+          type: boolean
+      required:
+      - address
+      - code
+      - name
+    OpenTicketRequest:
+      type: object
+      properties:
+        category:
+          type: string
+          minLength: 1
+          pattern: LOST|DAMAGED|DELAY|PAYMENT|SUBSCRIPTION|OTHER
+        subject:
+          type: string
+          maxLength: 200
+          minLength: 0
+        description:
+          type: string
+          maxLength: 4000
+          minLength: 0
+        tenantId:
+          type: string
+          format: uuid
+        bookingId:
+          type: string
+          format: uuid
+        shipmentId:
+          type: string
+          format: uuid
+        parcelId:
+          type: string
+          format: uuid
+      required:
+      - category
+      - description
+      - subject
+    SupportTicketView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        odooTicketId:
+          type: string
+        synced:
+          type: boolean
+        category:
+          type: string
+        subject:
+          type: string
+        status:
+          type: string
+        tenantId:
+          type: string
+          format: uuid
+        bookingId:
+          type: string
+          format: uuid
+        shipmentId:
+          type: string
+          format: uuid
+        parcelId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        lastSyncedAt:
+          type: string
+          format: date-time
+    ApiShipmentRequest:
+      type: object
+      properties:
+        orderReference:
+          type: string
+          maxLength: 100
+          minLength: 0
+        recipientName:
+          type: string
+          maxLength: 150
+          minLength: 0
+        recipientPhone:
+          type: string
+          minLength: 1
+          pattern: "[+0-9 ().\\-]{6,30}"
+        addressLine1:
+          type: string
+          maxLength: 255
+          minLength: 0
+        city:
+          type: string
+          maxLength: 100
+          minLength: 0
+        postalCode:
+          type: string
+          maxLength: 20
+          minLength: 0
+        countryCode:
+          type: string
+          minLength: 1
+          pattern: "[A-Z]{2}"
+        weightKg:
+          type: number
+          exclusiveMinimum: 0
+        lengthCm:
+          type: number
+          exclusiveMinimum: 0
+        widthCm:
+          type: number
+          exclusiveMinimum: 0
+        heightCm:
+          type: number
+          exclusiveMinimum: 0
+        contents:
+          type: string
+          maxLength: 255
+          minLength: 0
+        declaredValue:
+          type: number
+          minimum: 0
+        codAmount:
+          type: number
+          minimum: 0
+        currency:
+          type: string
+          pattern: "[A-Z]{3}"
+        carrierTenantId:
+          type: string
+          format: uuid
+      required:
+      - addressLine1
+      - city
+      - contents
+      - countryCode
+      - orderReference
+      - recipientName
+      - recipientPhone
+      - weightKg
+    ShipmentRequestView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        batchId:
+          type: string
+          format: uuid
+        source:
+          type: string
+        orderReference:
+          type: string
+        recipientName:
+          type: string
+        recipientPhone:
+          type: string
+        addressLine1:
+          type: string
+        city:
+          type: string
+        postalCode:
+          type: string
+        countryCode:
+          type: string
+        weightKg:
+          type: number
+        lengthCm:
+          type: number
+        widthCm:
+          type: number
+        heightCm:
+          type: number
+        contents:
+          type: string
+        declaredValue:
+          type: number
+        codAmount:
+          type: number
+        currency:
+          type: string
+        carrierStrategy:
+          type: string
+        carrierTenantId:
+          type: string
+          format: uuid
+        status:
+          type: string
+        bookingId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+    AccountRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          minLength: 0
+        password:
+          type: string
+          maxLength: 72
+          minLength: 10
+        firstName:
+          type: string
+          maxLength: 100
+          minLength: 0
+        lastName:
+          type: string
+          maxLength: 100
+          minLength: 0
+        phone:
+          type: string
+          maxLength: 30
+          minLength: 0
+        locale:
+          type: string
+          pattern: fr|ar|en
+      required:
+      - email
+      - firstName
+      - lastName
+      - password
+    RegisterIndividualRequest:
+      type: object
+      properties:
+        account:
+          $ref: "#/components/schemas/AccountRequest"
+        marketingConsent:
+          type: boolean
+      required:
+      - account
+    RegisterBusinessRequest:
+      type: object
+      properties:
+        owner:
+          $ref: "#/components/schemas/AccountRequest"
+        legalName:
+          type: string
+          maxLength: 200
+          minLength: 0
+        taxId:
+          type: string
+          maxLength: 50
+          minLength: 0
+        billingEmail:
+          type: string
+          format: email
+          maxLength: 255
+          minLength: 0
+        billingAddress:
+          $ref: "#/components/schemas/AddressRequest"
+        marketingConsent:
+          type: boolean
+        businessType:
+          type: string
+          pattern: COMPANY|ECOMMERCE|IMPORT_EXPORT_AGENT|FREIGHT_FORWARDER|INDUSTRIAL|OTHER
+      required:
+      - billingAddress
+      - legalName
+      - owner
+      - taxId
+    ManualShipmentRequest:
+      type: object
+      properties:
+        orderReference:
+          type: string
+          maxLength: 100
+          minLength: 0
+        recipientName:
+          type: string
+          maxLength: 150
+          minLength: 0
+        recipientPhone:
+          type: string
+          minLength: 1
+          pattern: "[+0-9 ().\\-]{6,30}"
+        addressLine1:
+          type: string
+          maxLength: 255
+          minLength: 0
+        city:
+          type: string
+          maxLength: 100
+          minLength: 0
+        postalCode:
+          type: string
+          maxLength: 20
+          minLength: 0
+        countryCode:
+          type: string
+          minLength: 1
+          pattern: "[A-Z]{2}"
+        weightKg:
+          type: number
+          exclusiveMinimum: 0
+        lengthCm:
+          type: number
+          exclusiveMinimum: 0
+        widthCm:
+          type: number
+          exclusiveMinimum: 0
+        heightCm:
+          type: number
+          exclusiveMinimum: 0
+        contents:
+          type: string
+          maxLength: 255
+          minLength: 0
+        declaredValue:
+          type: number
+          minimum: 0
+        codAmount:
+          type: number
+          minimum: 0
+        currency:
+          type: string
+          pattern: "[A-Z]{3}"
+        carrierTenantId:
+          type: string
+          format: uuid
+        saveRecipient:
+          type: boolean
+      required:
+      - addressLine1
+      - city
+      - contents
+      - countryCode
+      - recipientName
+      - recipientPhone
+      - weightKg
+    ShipmentImportRequest:
+      type: object
+      properties:
+        fileName:
+          type: string
+          maxLength: 255
+          minLength: 0
+        content:
+          type: string
+          maxLength: 2000000
+          minLength: 0
+        carrierStrategy:
+          type: string
+          minLength: 1
+          pattern: CHEAPEST|FIXED_CARRIER
+        carrierTenantId:
+          type: string
+          format: uuid
+      required:
+      - carrierStrategy
+      - content
+    ImportError:
+      type: object
+      properties:
+        line:
+          type: integer
+          format: int32
+        column:
+          type: string
+        reason:
+          type: string
+    ShipmentImportBatchView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        source:
+          type: string
+        fileName:
+          type: string
+        carrierStrategy:
+          type: string
+        carrierTenantId:
+          type: string
+          format: uuid
+        totalRows:
+          type: integer
+          format: int32
+        createdRows:
+          type: integer
+          format: int32
+        duplicateRows:
+          type: integer
+          format: int32
+        errorRows:
+          type: integer
+          format: int32
+        status:
+          type: string
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportError"
+        createdAt:
+          type: string
+          format: date-time
+    RecipientRequest:
+      type: object
+      properties:
+        label:
+          type: string
+          maxLength: 100
+          minLength: 0
+        contactName:
+          type: string
+          maxLength: 150
+          minLength: 0
+        contactPhone:
+          type: string
+          maxLength: 30
+          minLength: 0
+          pattern: "[+0-9 ().\\-]{6,30}"
+        line1:
+          type: string
+          maxLength: 255
+          minLength: 0
+        line2:
+          type: string
+          maxLength: 255
+          minLength: 0
+        city:
+          type: string
+          maxLength: 100
+          minLength: 0
+        region:
+          type: string
+          maxLength: 100
+          minLength: 0
+        postalCode:
+          type: string
+          maxLength: 20
+          minLength: 0
+        countryCode:
+          type: string
+          minLength: 1
+          pattern: "[A-Z]{2}"
+      required:
+      - city
+      - contactName
+      - contactPhone
+      - countryCode
+      - line1
+    CsvUploadRequest:
+      type: object
+      properties:
+        fileName:
+          type: string
+          maxLength: 255
+          minLength: 0
+        content:
+          type: string
+          maxLength: 2000000
+          minLength: 0
+      required:
+      - content
+    RecipientImportReport:
+      type: object
+      properties:
+        totalRows:
+          type: integer
+          format: int32
+        created:
+          type: integer
+          format: int32
+        duplicates:
+          type: integer
+          format: int32
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportError"
+    InviteMemberRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          minLength: 0
+        locale:
+          type: string
+          pattern: fr|ar|en
+      required:
+      - email
+    CreateApiKeyRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+          minLength: 0
+        scopes:
+          type: array
+          items:
+            type: string
+            pattern: quotes:read|bookings:write|tracking:read
+          maxItems: 3
+          minItems: 0
+        expiresAt:
+          type: string
+          format: date-time
+        rateLimitPerMinute:
+          type: integer
+          format: int32
+          maximum: 6000
+          minimum: 1
+      required:
+      - name
+      - scopes
+    ApiKeyView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        keyPrefix:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        rateLimitPerMinute:
+          type: integer
+          format: int32
+        expiresAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+        callCount:
+          type: integer
+          format: int64
+        status:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    CreatedApiKey:
+      type: object
+      properties:
+        key:
+          $ref: "#/components/schemas/ApiKeyView"
+        secret:
+          type: string
+    RegisterRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          minLength: 0
+        password:
+          type: string
+          maxLength: 72
+          minLength: 10
+        firstName:
+          type: string
+          maxLength: 100
+          minLength: 0
+        lastName:
+          type: string
+          maxLength: 100
+          minLength: 0
+        phone:
+          type: string
+          maxLength: 30
+          minLength: 0
+        locale:
+          type: string
+          pattern: fr|ar|en
+        legalName:
+          type: string
+          maxLength: 200
+          minLength: 0
+        displayName:
+          type: string
+          maxLength: 200
+          minLength: 0
+      required:
+      - email
+      - firstName
+      - lastName
+      - legalName
+      - password
+    CarrierRegistration:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        carrierId:
+          type: string
+          format: uuid
+        tenantStatus:
+          type: string
+    RefreshRequest:
+      type: object
+      properties:
+        refreshToken:
+          type: string
+          maxLength: 200
+          minLength: 0
+      required:
+      - refreshToken
+    AuthTokens:
+      type: object
+      properties:
+        tokenType:
+          type: string
+        accessToken:
+          type: string
+        accessTokenExpiresAt:
+          type: string
+          format: date-time
+        refreshToken:
+          type: string
+        refreshTokenExpiresAt:
+          type: string
+          format: date-time
+    ChangePasswordRequest:
+      type: object
+      properties:
+        currentPassword:
+          type: string
+          maxLength: 200
+          minLength: 0
+        newPassword:
+          type: string
+          maxLength: 200
+          minLength: 0
+      required:
+      - currentPassword
+      - newPassword
+    LoginRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 1
+        password:
+          type: string
+          maxLength: 200
+          minLength: 0
+      required:
+      - email
+      - password
+    ActivateRequest:
+      type: object
+      properties:
+        token:
+          type: string
+          maxLength: 200
+          minLength: 0
+        password:
+          type: string
+          maxLength: 200
+          minLength: 0
+        firstName:
+          type: string
+          maxLength: 100
+          minLength: 0
+        lastName:
+          type: string
+          maxLength: 100
+          minLength: 0
+      required:
+      - firstName
+      - lastName
+      - password
+      - token
+    QuotaUsageView:
+      type: object
+      properties:
+        metric:
+          type: string
+        used:
+          type: integer
+          format: int64
+        limit:
+          type: integer
+          format: int64
+        percentUsed:
+          type: integer
+          format: int32
+        periodStart:
+          type: string
+          format: date
+        periodEnd:
+          type: string
+          format: date
+    TenantUsageView:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+        planCode:
+          type: string
+        entitlementVersion:
+          type: integer
+          format: int32
+        entitlementStatus:
+          type: string
+        quotas:
+          type: array
+          items:
+            $ref: "#/components/schemas/QuotaUsageView"
+    OutboxStats:
+      type: object
+      properties:
+        pending:
+          type: integer
+          format: int64
+        failed:
+          type: integer
+          format: int64
+        dead:
+          type: integer
+          format: int64
+        sent:
+          type: integer
+          format: int64
+    PageResponseVehicleView:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/VehicleView"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    DocumentAlert:
+      type: object
+      properties:
+        subjectType:
+          type: string
+        subjectId:
+          type: string
+          format: uuid
+        label:
+          type: string
+        document:
+          type: string
+        expiresOn:
+          type: string
+          format: date
+        daysLeft:
+          type: integer
+          format: int64
+        severity:
+          type: string
+    DriverSummary:
+      type: object
+      properties:
+        byAvailability:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        total:
+          type: integer
+          format: int64
+        expiringLicenses:
+          type: integer
+          format: int64
+    FleetSummary:
+      type: object
+      properties:
+        byStatus:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        total:
+          type: integer
+          format: int64
+        expiringDocuments:
+          type: integer
+          format: int64
+    OperationsOverview:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        missionsByStatus:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        missionsToPlan:
+          type: integer
+          format: int64
+        fleet:
+          $ref: "#/components/schemas/FleetSummary"
+        drivers:
+          $ref: "#/components/schemas/DriverSummary"
+        openIncidents:
+          type: integer
+          format: int64
+        alerts:
+          type: array
+          items:
+            $ref: "#/components/schemas/DocumentAlert"
+    PageResponseMissionView:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/MissionView"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    PageResponseIncidentView:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/IncidentView"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    AuditEventView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        actorUserId:
+          type: string
+          format: uuid
+        action:
+          type: string
+        entityType:
+          type: string
+        entityId:
+          type: string
+          format: uuid
+        details:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+    PageResponseAuditEventView:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditEventView"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    MyTenantView:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        tenantStatus:
+          type: string
+        role:
+          type: string
+          enum:
+          - ADMIN
+          - SALES
+          - DISPATCHER
+          - AGENT
+          - ACCOUNTANT
+          - FLEET_MANAGER
+          - DRIVER
+        membershipStatus:
+          type: string
+    PageResponsePublicCarrierCard:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicCarrierCard"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    PublicCarrierCard:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        logoUrl:
+          type: string
+        summary:
+          type: string
+        ratingAvg:
+          type: number
+        ratingCount:
+          type: integer
+          format: int32
+        cities:
+          type: array
+          items:
+            type: string
+        serviceTypes:
+          type: array
+          items:
+            type: string
+        homePickup:
+          type: boolean
+        relayDropoff:
+          type: boolean
+        cod:
+          type: boolean
+        minDays:
+          type: integer
+          format: int32
+        maxDays:
+          type: integer
+          format: int32
+        vehicleTypes:
+          type: array
+          items:
+            type: string
+        offerCount:
+          type: integer
+          format: int32
+    FleetCapabilities:
+      type: object
+      properties:
+        operationalVehicles:
+          type: integer
+          format: int32
+        categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/VehicleCategory"
+        maxPayloadKg:
+          type: number
+        maxVolumeM3:
+          type: number
+        equipment:
+          type: array
+          items:
+            type: string
+    PublicCarrierDetail:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        legalName:
+          type: string
+        displayName:
+          type: string
+        logoUrl:
+          type: string
+        description:
+          type: string
+        publicEmail:
+          type: string
+        publicPhone:
+          type: string
+        openingHours:
+          type: array
+          items:
+            $ref: "#/components/schemas/OpeningSlot"
+        terms:
+          type: string
+        ratingAvg:
+          type: number
+        ratingCount:
+          type: integer
+          format: int32
+        zones:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicZone"
+        offers:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicOffer"
+        fleet:
+          $ref: "#/components/schemas/FleetCapabilities"
+        reviews:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicReview"
+    PublicOffer:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        serviceType:
+          type: string
+        transportMode:
+          type: string
+        scope:
+          type: string
+        maxWeightKg:
+          type: number
+        maxLengthCm:
+          type: number
+        homePickup:
+          type: boolean
+        relayDropoff:
+          type: boolean
+        codAllowed:
+          type: boolean
+        estimatedDaysMin:
+          type: integer
+          format: int32
+        estimatedDaysMax:
+          type: integer
+          format: int32
+    PublicReview:
+      type: object
+      properties:
+        rating:
+          type: integer
+          format: int32
+        comment:
+          type: string
+        carrierReply:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    PublicZone:
+      type: object
+      properties:
+        name:
+          type: string
+        countryCode:
+          type: string
+        region:
+          type: string
+        city:
+          type: string
+        excluded:
+          type: boolean
+    VehicleCategory:
+      type: object
+      properties:
+        type:
+          type: string
+        count:
+          type: integer
+          format: int32
+        maxPayloadKg:
+          type: number
+    PageResponseShipmentRequestView:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShipmentRequestView"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    PageResponseShipmentImportBatchView:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShipmentImportBatchView"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    PageResponseAddressView:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/AddressView"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    AmountByCurrency:
+      type: object
+      properties:
+        currency:
+          type: string
+        amount:
+          type: number
+        count:
+          type: integer
+          format: int64
+    B2bDashboardView:
+      type: object
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        totalRequests:
+          type: integer
+          format: int64
+        byStatus:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        bySource:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        perDay:
+          type: array
+          items:
+            $ref: "#/components/schemas/DailyVolume"
+        codToCollect:
+          type: array
+          items:
+            $ref: "#/components/schemas/AmountByCurrency"
+        declaredValue:
+          type: array
+          items:
+            $ref: "#/components/schemas/AmountByCurrency"
+        importBatches:
+          type: integer
+          format: int64
+        importErrors:
+          type: integer
+          format: int64
+    DailyVolume:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        count:
+          type: integer
+          format: int64
+    CodLineView:
+      type: object
+      properties:
+        shipmentRequestId:
+          type: string
+          format: uuid
+        orderReference:
+          type: string
+        recipientName:
+          type: string
+        city:
+          type: string
+        amount:
+          type: number
+        currency:
+          type: string
+        requestStatus:
+          type: string
+        codStatus:
+          type: string
+        bookingId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        remittedAt:
+          type: string
+          format: date-time
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    internalApiKey:
+      type: apiKey
+      name: X-Internal-Api-Key
+      in: header

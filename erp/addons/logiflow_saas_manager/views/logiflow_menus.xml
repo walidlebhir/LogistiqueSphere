@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_logiflow_root" name="LogiFlow" sequence="20"
+              web_icon="logiflow_saas_manager,static/description/icon.png"
+              groups="group_logiflow_commercial,group_logiflow_compliance"/>
+
+    <menuitem id="menu_logiflow_carriers" name="Transporteurs" parent="menu_logiflow_root" sequence="10"/>
+    <menuitem id="menu_logiflow_dossiers" name="Dossiers" parent="menu_logiflow_carriers"
+              action="logiflow_carrier_dossier_action" sequence="10"/>
+    <menuitem id="menu_logiflow_pipeline" name="Pipeline CRM" parent="menu_logiflow_carriers"
+              action="crm.crm_lead_action_pipeline" sequence="5"
+              groups="group_logiflow_commercial"/>
+
+    <menuitem id="menu_logiflow_compliance" name="Conformité" parent="menu_logiflow_root" sequence="20"
+              groups="group_logiflow_compliance"/>
+    <menuitem id="menu_logiflow_review" name="Dossiers à vérifier" parent="menu_logiflow_compliance"
+              action="logiflow_carrier_dossier_action_review" sequence="10"/>
+    <menuitem id="menu_logiflow_documents" name="Pièces à vérifier" parent="menu_logiflow_compliance"
+              action="logiflow_compliance_document_action" sequence="20"/>
+    <menuitem id="menu_logiflow_expiring" name="Pièces qui expirent" parent="menu_logiflow_compliance"
+              action="logiflow_compliance_document_action_expiring" sequence="30"/>
+
+    <menuitem id="menu_logiflow_sales" name="Abonnements" parent="menu_logiflow_root" sequence="30"/>
+    <menuitem id="menu_logiflow_subscriptions" name="Abonnements" parent="menu_logiflow_sales"
+              action="logiflow_subscription_action" sequence="10"/>
+
+    <menuitem id="menu_logiflow_plan_changes" name="Demandes de changement de formule" parent="menu_logiflow_sales"
+              action="logiflow_plan_change_request_action" sequence="20"/>
+    <menuitem id="menu_logiflow_finance" name="Mouvements financiers" parent="menu_logiflow_sales"
+              action="logiflow_finance_transaction_action" sequence="30"/>
+
+    <menuitem id="menu_logiflow_support" name="Support" parent="menu_logiflow_root" sequence="40"/>
+    <menuitem id="menu_logiflow_tickets" name="Tickets" parent="menu_logiflow_support"
+              action="logiflow_support_ticket_action" sequence="10"/>
+
+    <menuitem id="menu_logiflow_config" name="Configuration" parent="menu_logiflow_root" sequence="90"
+              groups="group_logiflow_admin"/>
+    <menuitem id="menu_logiflow_settings" name="Paramètres" parent="menu_logiflow_config"
+              action="logiflow_config_settings_action" sequence="5"/>
+    <menuitem id="menu_logiflow_plans" name="Plans" parent="menu_logiflow_config"
+              action="logiflow_plan_action" sequence="10"/>
+    <menuitem id="menu_logiflow_features" name="Fonctionnalités" parent="menu_logiflow_config"
+              action="logiflow_plan_feature_action" sequence="20"/>
+    <menuitem id="menu_logiflow_jobs" name="File d'intégration" parent="menu_logiflow_config"
+              action="logiflow_integration_job_action" sequence="30"/>
+    <menuitem id="menu_logiflow_inbox" name="Événements reçus de Spring Boot" parent="menu_logiflow_config"
+              action="logiflow_inbox_event_action" sequence="40"/>
+</odoo>

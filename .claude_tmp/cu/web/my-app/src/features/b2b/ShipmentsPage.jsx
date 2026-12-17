@@ -1,0 +1,265 @@
+import { useState } from 'react'
+import { useSearchParams } from 'react-router'
+import { useTranslation } from 'react-i18next'
+import { Download, FileDown, Plus, Upload } from 'lucide-react'
+import { PageHeader } from '@/components/ui/PageHeader'
+import { Button } from '@/components/ui/Button'
+import { Card } from '@/components/ui/Card'
+import { Table } from '@/components/ui/Table'
+import { Modal } from '@/components/ui/Modal'
+import { Field } from '@/components/ui/Field'
+import { FormError } from '@/components/ui/FormError'
+import { ConfirmModal } from '@/components/ui/ConfirmModal'
+import { Pager } from '@/components/ui/Pager'
+import { StatusBadge } from '@/components/ui/StatusBadge'
+import { FilterTabs, SearchInput } from '@/components/ui/Toolbar'
+import { EmptyState, ErrorState, TableSkeleton } from '@/components/ui/States'
+import { b2bApi } from '@/api/endpoints'
+import { errorMessage } from '@/lib/errorMessage'
+import { formatDate, formatMoney, formatNumber } from '@/lib/format'
+import { useDebounce } from '@/lib/useDebounce'
+import { toast } from '@/stores/toastStore'
+import { CSV_MAX_CHARS, readFileAsText, useBatches, useCancelRequest, useImportShipments, usePublishedCarriers, useShipmentRequests } from './api'
+import { CsvPicker, ImportErrors } from './ImportReport'
+import { NewShipmentModal } from './NewShipmentModal'
+
+/** Lance un téléchargement et affiche l'erreur éventuelle (le fichier vient du serveur, jamais généré ici). */
+const download = (fn) => fn().catch((e) => toast.error(errorMessage(e)))
+
+/**
+ * Expéditions du client professionnel (US-B2B-04) : import CSV en masse (modèle téléchargeable,
+ * stratégie transporteur, rapport d'erreurs), historique des lots et demandes d'expédition créées
+ * (CSV ou API), annulables tant qu'elles ne sont pas réservées.
+ */
+export default function ShipmentsPage() {
+  const { t } = useTranslation()
+  const [params, setParams] = useSearchParams()
+  const [tab, setTab] = useState('requests')
+  // Fenêtres ouvrables par lien (accès rapide du tableau de bord) : ?import=1 ou ?new=1.
+  const importing = params.get('import') === '1'
+  const creating = params.get('new') === '1'
+  const setImporting = (on) => setParams(on ? { import: '1' } : {}, { replace: true })
+  const setCreating = (on) => setParams(on ? { new: '1' } : {}, { replace: true })
+
+  return (
+    <>
+      <PageHeader
+        title={t('pro.shipments.title')}
+        subtitle={t('pro.shipments.subtitle')}
+        actions={
+          <>
+            <Button variant="outline" onClick={() => download(b2bApi.downloadTemplate)}><FileDown className="size-4" aria-hidden />{t('pro.shipments.template')}</Button>
+            <Button variant="outline" onClick={() => setImporting(true)}><Upload className="size-4" aria-hidden />{t('pro.shipments.import')}</Button>
+            <Button onClick={() => setCreating(true)}><Plus className="size-4" aria-hidden />{t('pro.newShipment.button')}</Button>
+          </>
+        }
+      />
+      <FilterTabs
+        className="mb-4"
+        value={tab}
+        onChange={setTab}
+        options={[{ value: 'requests', label: t('pro.shipments.tabRequests') }, { value: 'batches', label: t('pro.shipments.tabBatches') }]}
+      />
+      {tab === 'requests' ? <RequestsTable /> : <BatchesTable />}
+      <ImportModal open={importing} onClose={() => setImporting(false)} onDone={() => setTab('batches')} />
+      <NewShipmentModal open={creating} onClose={() => { setCreating(false); setTab('requests') }} />
+    </>
+  )
+}
+
+function RequestsTable() {
+  const { t } = useTranslation()
+  const [status, setStatus] = useState('')
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(0)
+  const q = useDebounce(search)
+  const requests = useShipmentRequests({ status: status || undefined, search: q || undefined, page, size: 20 })
+  const [cancelling, setCancelling] = useState(null)
+  const cancel = useCancelRequest()
+
+  return (
+    <Card>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <FilterTabs
+          value={status}
+          onChange={(v) => { setStatus(v); setPage(0) }}
+          options={[{ value: '', label: t('common.all') }, ...['READY', 'BOOKED', 'CANCELLED'].map((s) => ({ value: s, label: t(`status.shipmentRequest.${s}`) }))]}
+        />
+        <SearchInput className="ms-auto w-full sm:w-72" value={search} onChange={(v) => { setSearch(v); setPage(0) }} placeholder={t('pro.shipments.search')} />
+      </div>
+      {requests.isPending ? (
+        <TableSkeleton />
+      ) : requests.isError ? (
+        <ErrorState error={requests.error} onRetry={requests.refetch} />
+      ) : requests.data.content.length === 0 ? (
+        <EmptyState message={t('pro.shipments.empty')} />
+      ) : (
+        <>
+          <Table
+            minWidth={980}
+            columns={[
+              { label: t('pro.shipments.colRef') },
+              { label: t('pro.shipments.colRecipient') },
+              { label: t('pro.shipments.colParcel') },
+              { label: t('pro.shipments.colCod') },
+              { label: t('pro.shipments.colSource') },
+              { label: t('common.status') },
+              { label: t('common.actions'), end: true },
+            ]}
+          >
+            {requests.data.content.map((r) => (
+              <tr key={r.id}>
+                <td><p className="font-mono text-[12.5px] font-semibold" dir="ltr">{r.orderReference}</p><p className="text-xs text-slate-500">{formatDate(r.createdAt)}</p></td>
+                <td><p className="font-semibold">{r.recipientName}</p><p className="text-xs text-slate-500"><bdi>{r.city}</bdi> · <span dir="ltr">{r.recipientPhone}</span></p></td>
+                <td className="text-slate-600"><bdi>{formatNumber(r.weightKg)} kg</bdi><p className="text-xs text-slate-400">{r.contents}</p></td>
+                <td>{r.codAmount ? formatMoney(r.codAmount, r.currency) : '—'}</td>
+                <td className="text-xs font-semibold text-slate-500">{t(`status.shipmentSource.${r.source}`)}</td>
+                <td><StatusBadge domain="shipmentRequest" value={r.status} /></td>
+                <td className="text-end">
+                  {r.status === 'READY' && <Button size="sm" variant="ghost" onClick={() => setCancelling(r)}>{t('common.cancel')}</Button>}
+                </td>
+              </tr>
+            ))}
+          </Table>
+          <Pager page={requests.data.page} totalPages={requests.data.totalPages} total={requests.data.totalElements} onChange={setPage} />
+        </>
+      )}
+      <ConfirmModal
+        open={!!cancelling}
+        title={t('pro.shipments.cancelTitle', { ref: cancelling?.orderReference ?? '' })}
+        message={t('pro.shipments.cancelMessage')}
+        loading={cancel.isPending}
+        error={cancel.error}
+        onClose={() => { setCancelling(null); cancel.reset() }}
+        onConfirm={() => cancel.mutate(cancelling, { onSuccess: () => setCancelling(null) })}
+      />
+    </Card>
+  )
+}
+
+function BatchesTable() {
+  const { t } = useTranslation()
+  const [page, setPage] = useState(0)
+  const batches = useBatches({ page, size: 20 })
+  return (
+    <Card>
+      {batches.isPending ? (
+        <TableSkeleton />
+      ) : batches.isError ? (
+        <ErrorState error={batches.error} onRetry={batches.refetch} />
+      ) : batches.data.content.length === 0 ? (
+        <EmptyState message={t('pro.shipments.noBatch')} />
+      ) : (
+        <>
+          <Table
+            minWidth={860}
+            columns={[
+              { label: t('pro.shipments.colFile') },
+              { label: t('pro.shipments.colStrategy') },
+              { label: t('pro.shipments.colRows') },
+              { label: t('common.status') },
+              { label: t('common.actions'), end: true },
+            ]}
+          >
+            {batches.data.content.map((b) => (
+              <tr key={b.id}>
+                <td><p className="font-semibold" dir="ltr">{b.fileName ?? '—'}</p><p className="text-xs text-slate-500">{formatDate(b.createdAt, { dateStyle: 'medium', timeStyle: 'short' })}</p></td>
+                <td className="text-slate-600">{t(`status.carrierStrategy.${b.carrierStrategy}`)}</td>
+                <td className="text-[12.5px]">{t('pro.shipments.rows', { total: b.totalRows, created: b.createdRows, duplicates: b.duplicateRows, errors: b.errorRows })}</td>
+                <td><StatusBadge domain="importBatch" value={b.status} /></td>
+                <td className="text-end">
+                  {b.errorRows > 0 && (
+                    <Button size="sm" variant="outline" onClick={() => download(() => b2bApi.downloadErrors(b.id))}><Download className="size-3.5" aria-hidden />{t('pro.shipments.errorReport')}</Button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </Table>
+          <Pager page={batches.data.page} totalPages={batches.data.totalPages} total={batches.data.totalElements} onChange={setPage} />
+        </>
+      )}
+    </Card>
+  )
+}
+
+/** Fenêtre d'import : fichier, stratégie (moins cher / transporteur imposé), puis rapport du lot. */
+/** Montée seulement quand elle est ouverte : chaque ouverture repart d'un état vierge. */
+function ImportModal(props) {
+  return props.open ? <ImportModalBody {...props} /> : null
+}
+
+function ImportModalBody({ open, onClose, onDone }) {
+  const { t } = useTranslation()
+  const [file, setFile] = useState(null)
+  const [fileError, setFileError] = useState(null)
+  const [strategy, setStrategy] = useState('CHEAPEST')
+  const [carrier, setCarrier] = useState('')
+  const [result, setResult] = useState(null)
+  const carriers = usePublishedCarriers(open && strategy === 'FIXED_CARRIER')
+  const run = useImportShipments((batch) => {
+    setResult(batch)
+    onDone?.()
+  })
+
+  const submit = async () => {
+    setFileError(null)
+    if (!file) return setFileError(t('pro.import.fileRequired'))
+    if (strategy === 'FIXED_CARRIER' && !carrier) return setFileError(t('pro.import.carrierRequired'))
+    const content = await readFileAsText(file)
+    if (content.length > CSV_MAX_CHARS) return setFileError(t('errors.CSV_TOO_LARGE'))
+    run.mutate({ fileName: file.name, content, carrierStrategy: strategy, carrierTenantId: strategy === 'FIXED_CARRIER' ? carrier : null })
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      width="max-w-2xl"
+      title={t('pro.import.shipmentsTitle')}
+      footer={
+        result ? (
+          <Button onClick={onClose}>{t('common.close')}</Button>
+        ) : (
+          <>
+            <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
+            <Button loading={run.isPending} onClick={submit}><Upload className="size-4" aria-hidden />{t('pro.import.run')}</Button>
+          </>
+        )
+      }
+    >
+      {result ? (
+        <div>
+          <div className="flex items-center gap-3">
+            <StatusBadge domain="importBatch" value={result.status} />
+            <p className="text-sm">{t('pro.shipments.rows', { total: result.totalRows, created: result.createdRows, duplicates: result.duplicateRows, errors: result.errorRows })}</p>
+          </div>
+          <ImportErrors errors={result.errors} />
+          {result.errorRows > 0 && (
+            <Button size="sm" variant="outline" className="mt-3" onClick={() => download(() => b2bApi.downloadErrors(result.id))}>
+              <Download className="size-3.5" aria-hidden />{t('pro.shipments.errorReport')}
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="grid gap-4">
+          <p className="text-[13px] text-slate-600">{t('pro.import.shipmentsHint')}</p>
+          <CsvPicker file={file} onChange={setFile} error={fileError} />
+          <Field label={t('pro.import.strategy')}>
+            <select className="input" value={strategy} onChange={(e) => setStrategy(e.target.value)}>
+              {['CHEAPEST', 'FIXED_CARRIER'].map((s) => <option key={s} value={s}>{t(`status.carrierStrategy.${s}`)}</option>)}
+            </select>
+          </Field>
+          {strategy === 'FIXED_CARRIER' && (
+            <Field label={t('pro.import.carrier')}>
+              <select className="input" value={carrier} onChange={(e) => setCarrier(e.target.value)} disabled={carriers.isPending}>
+                <option value="">{t('pro.import.chooseCarrier')}</option>
+                {(carriers.data ?? []).map((c) => <option key={c.tenantId} value={c.tenantId}>{c.displayName || c.legalName}</option>)}
+              </select>
+            </Field>
+          )}
+          <FormError error={run.error} />
+        </div>
+      )}
+    </Modal>
+  )
+}

@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="logiflow_subscription_view_list" model="ir.ui.view">
+        <field name="name">logiflow.subscription.list</field>
+        <field name="model">logiflow.subscription</field>
+        <field name="arch" type="xml">
+            <list string="Abonnements">
+                <field name="name"/>
+                <field name="dossier_id"/>
+                <field name="plan_id"/>
+                <field name="monthly_amount" sum="MRR"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="date_start"/>
+                <field name="date_end" optional="show"/>
+                <field name="entitlement_version" optional="show"/>
+                <field name="sync_state" widget="badge" decoration-success="sync_state == 'synced'"
+                       decoration-danger="sync_state == 'failed'" decoration-warning="sync_state == 'pending'"/>
+                <field name="state" widget="badge" decoration-success="state == 'active'"
+                       decoration-info="state == 'trial'" decoration-danger="state == 'past_due'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="logiflow_subscription_view_form" model="ir.ui.view">
+        <field name="name">logiflow.subscription.form</field>
+        <field name="model">logiflow.subscription</field>
+        <field name="arch" type="xml">
+            <form string="Abonnement">
+                <header>
+                    <button name="action_confirm" type="object" string="Contrat signé : confirmer"
+                            class="btn-primary" invisible="state != 'draft'"
+                            groups="logiflow_saas_manager.group_logiflow_commercial"/>
+                    <button name="action_set_active" type="object" string="Passer en actif"
+                            invisible="state not in ('trial', 'past_due', 'suspended')"
+                            groups="logiflow_saas_manager.group_logiflow_commercial"/>
+                    <button name="action_mark_past_due" type="object" string="Impayé"
+                            invisible="state not in ('trial', 'active')"
+                            groups="logiflow_saas_manager.group_logiflow_commercial"/>
+                    <button name="action_publish_entitlements" type="object" string="Republier les droits"
+                            invisible="state == 'draft'"
+                            groups="logiflow_saas_manager.group_logiflow_commercial"/>
+                    <button name="action_cancel" type="object" string="Résilier"
+                            invisible="state in ('draft', 'cancelled')"
+                            groups="logiflow_saas_manager.group_logiflow_admin"
+                            confirm="Résilier cet abonnement ?"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,trial,active"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="name" readonly="1"/></h1>
+                    </div>
+                    <group>
+                        <group string="Contrat">
+                            <field name="dossier_id" readonly="state != 'draft'"/>
+                            <field name="partner_id"/>
+                            <field name="user_id" widget="many2one_avatar_user"/>
+                            <field name="plan_id" readonly="state == 'cancelled'"/>
+                            <field name="option_ids" widget="many2many_tags" readonly="state == 'cancelled'"/>
+                            <field name="discount" readonly="state == 'cancelled'"/>
+                            <field name="monthly_amount"/>
+                            <field name="currency_id" invisible="1"/>
+                        </group>
+                        <group string="Période">
+                            <field name="date_start" readonly="state not in ('draft',)"/>
+                            <field name="trial_end" invisible="not trial_end"/>
+                            <field name="date_end" readonly="state == 'cancelled'"/>
+                            <field name="grace_until" invisible="state != 'past_due'"/>
+                            <field name="signed_date"/>
+                        </group>
+                    </group>
+                    <group string="Droits techniques (Spring Boot)">
+                        <field name="entitlement_version"/>
+                        <field name="sync_state"/>
+                        <field name="last_sync_date"/>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="logiflow_subscription_view_search" model="ir.ui.view">
+        <field name="name">logiflow.subscription.search</field>
+        <field name="model">logiflow.subscription</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="dossier_id"/>
+                <field name="plan_id"/>
+                <filter name="running" string="En cours" domain="[('state', 'in', ('trial', 'active', 'past_due'))]"/>
+                <filter name="past_due" string="Impayés" domain="[('state', '=', 'past_due')]"/>
+                <filter name="sync_failed" string="Synchronisation en échec" domain="[('sync_state', '=', 'failed')]"/>
+                <group>
+                    <filter name="group_plan" string="Plan" context="{'group_by': 'plan_id'}"/>
+                    <filter name="group_state" string="Statut" context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="logiflow_subscription_action" model="ir.actions.act_window">
+        <field name="name">Abonnements</field>
+        <field name="res_model">logiflow.subscription</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{'search_default_running': 1}</field>
+    </record>
+</odoo>

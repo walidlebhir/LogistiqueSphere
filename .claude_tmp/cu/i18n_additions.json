@@ -1,0 +1,110 @@
+{
+ "fr": {
+  "errors.INVALID_PHONE": "Numéro de téléphone du destinataire invalide.",
+  "status.shipmentSource": {
+   "CSV": "Fichier",
+   "API": "API",
+   "MANUAL": "Saisie"
+  },
+  "pro.dashboard.bySource": "Fichier : {{csv}} · API : {{api}} · Saisie : {{manual}}",
+  "pro.newShipment": {
+   "button": "Nouvelle expédition",
+   "title": "Nouvelle expédition (un colis)",
+   "recipient": "Destinataire",
+   "fromBook": "Rechercher dans le carnet de destinataires…",
+   "noMatch": "Aucun destinataire trouvé : saisissez-le ci-dessous.",
+   "country": "Pays",
+   "saveRecipient": "Enregistrer ce destinataire dans le carnet",
+   "parcel": "Colis",
+   "contents": "Contenu",
+   "weight": "Poids (kg)",
+   "length": "Longueur (cm)",
+   "width": "Largeur (cm)",
+   "height": "Hauteur (cm)",
+   "reference": "Référence commande",
+   "referenceHint": "Facultatif : générée automatiquement",
+   "payment": "Paiement et transporteur",
+   "cod": "Contre-remboursement (MAD)",
+   "codHint": "Montant à encaisser à la livraison, facultatif",
+   "declared": "Valeur déclarée (MAD)",
+   "submit": "Créer l’expédition",
+   "created": "Expédition {{ref}} créée",
+   "doneTitle": "Expédition {{ref}} créée",
+   "doneText": "Le colis pour {{name}} ({{city}}) est prêt à être réservé.",
+   "doneCod": "Contre-remboursement : {{amount}}.",
+   "another": "Créer une autre"
+  }
+ },
+ "en": {
+  "errors.INVALID_PHONE": "Invalid recipient phone number.",
+  "status.shipmentSource": {
+   "CSV": "File",
+   "API": "API",
+   "MANUAL": "Manual"
+  },
+  "pro.dashboard.bySource": "File: {{csv}} · API: {{api}} · Manual: {{manual}}",
+  "pro.newShipment": {
+   "button": "New shipment",
+   "title": "New shipment (one parcel)",
+   "recipient": "Recipient",
+   "fromBook": "Search the recipient address book…",
+   "noMatch": "No recipient found: enter it below.",
+   "country": "Country",
+   "saveRecipient": "Save this recipient in the address book",
+   "parcel": "Parcel",
+   "contents": "Contents",
+   "weight": "Weight (kg)",
+   "length": "Length (cm)",
+   "width": "Width (cm)",
+   "height": "Height (cm)",
+   "reference": "Order reference",
+   "referenceHint": "Optional: generated automatically",
+   "payment": "Payment and carrier",
+   "cod": "Cash on delivery (MAD)",
+   "codHint": "Amount to collect on delivery, optional",
+   "declared": "Declared value (MAD)",
+   "submit": "Create the shipment",
+   "created": "Shipment {{ref}} created",
+   "doneTitle": "Shipment {{ref}} created",
+   "doneText": "The parcel for {{name}} ({{city}}) is ready to be booked.",
+   "doneCod": "Cash on delivery: {{amount}}.",
+   "another": "Create another"
+  }
+ },
+ "ar": {
+  "errors.INVALID_PHONE": "رقم هاتف المستلم غير صالح.",
+  "status.shipmentSource": {
+   "CSV": "ملف",
+   "API": "واجهة برمجية",
+   "MANUAL": "إدخال يدوي"
+  },
+  "pro.dashboard.bySource": "ملف: {{csv}} · واجهة برمجية: {{api}} · إدخال يدوي: {{manual}}",
+  "pro.newShipment": {
+   "button": "شحنة جديدة",
+   "title": "شحنة جديدة (طرد واحد)",
+   "recipient": "المستلم",
+   "fromBook": "ابحث في دفتر المستلمين…",
+   "noMatch": "لم يُعثر على مستلم: أدخله أدناه.",
+   "country": "البلد",
+   "saveRecipient": "حفظ هذا المستلم في الدفتر",
+   "parcel": "الطرد",
+   "contents": "المحتوى",
+   "weight": "الوزن (كغ)",
+   "length": "الطول (سم)",
+   "width": "العرض (سم)",
+   "height": "الارتفاع (سم)",
+   "reference": "مرجع الطلب",
+   "referenceHint": "اختياري: يُنشأ تلقائيًا",
+   "payment": "الدفع والناقل",
+   "cod": "الدفع عند الاستلام (درهم)",
+   "codHint": "المبلغ الواجب تحصيله عند التسليم، اختياري",
+   "declared": "القيمة المصرّح بها (درهم)",
+   "submit": "إنشاء الشحنة",
+   "created": "تم إنشاء الشحنة {{ref}}",
+   "doneTitle": "تم إنشاء الشحنة {{ref}}",
+   "doneText": "طرد {{name}} ({{city}}) جاهز للحجز.",
+   "doneCod": "الدفع عند الاستلام: {{amount}}.",
+   "another": "إنشاء شحنة أخرى"
+  }
+ }
+}

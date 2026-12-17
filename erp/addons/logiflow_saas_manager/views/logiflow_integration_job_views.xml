@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="logiflow_integration_job_view_list" model="ir.ui.view">
+        <field name="name">logiflow.integration.job.list</field>
+        <field name="model">logiflow.integration.job</field>
+        <field name="arch" type="xml">
+            <list string="File d'intégration" create="0" decoration-danger="state == 'dead'"
+                  decoration-warning="state == 'pending' and attempts &gt; 0" decoration-muted="state == 'done'">
+                <field name="create_date" string="Créé le"/>
+                <field name="dossier_id"/>
+                <field name="ticket_id" optional="show"/>
+                <field name="job_type"/>
+                <field name="entitlement_version" optional="show"/>
+                <field name="attempts"/>
+                <field name="next_attempt_date" optional="show"/>
+                <field name="last_error" optional="show"/>
+                <field name="state" widget="badge"/>
+                <button name="action_retry" type="object" string="Relancer" icon="fa-repeat"
+                        invisible="state == 'done'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="logiflow_integration_job_view_form" model="ir.ui.view">
+        <field name="name">logiflow.integration.job.form</field>
+        <field name="model">logiflow.integration.job</field>
+        <field name="arch" type="xml">
+            <form string="Appel Spring Boot" create="0" edit="0">
+                <header>
+                    <button name="action_retry" type="object" string="Relancer" class="btn-primary"
+                            invisible="state == 'done'"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="dossier_id" invisible="not dossier_id"/>
+                            <field name="ticket_id" invisible="not ticket_id"/>
+                            <field name="subscription_id" invisible="not subscription_id"/>
+                            <field name="job_type"/>
+                            <field name="entitlement_version"/>
+                        </group>
+                        <group>
+                            <field name="attempts"/>
+                            <field name="next_attempt_date"/>
+                            <field name="done_date"/>
+                        </group>
+                    </group>
+                    <field name="last_error" invisible="not last_error"/>
+                    <label for="payload_text"/>
+                    <field name="payload_text" widget="code" options="{'mode': 'json'}"/>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="logiflow_integration_job_view_search" model="ir.ui.view">
+        <field name="name">logiflow.integration.job.search</field>
+        <field name="model">logiflow.integration.job</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="dossier_id"/>
+                <filter name="not_done" string="Non envoyés" domain="[('state', '!=', 'done')]"/>
+                <filter name="dead" string="Abandonnés" domain="[('state', '=', 'dead')]"/>
+                <group>
+                    <filter name="group_type" string="Opération" context="{'group_by': 'job_type'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="logiflow_integration_job_action" model="ir.actions.act_window">
+        <field name="name">File d'intégration Spring Boot</field>
+        <field name="res_model">logiflow.integration.job</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{'search_default_not_done': 1}</field>
+    </record>
+</odoo>

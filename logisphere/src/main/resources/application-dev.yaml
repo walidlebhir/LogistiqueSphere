@@ -1,0 +1,6 @@
+# Profil de développement : ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+# Charge en plus les données de démonstration (db/dev-data) : entreprise « Atlas Express », comptes, flotte,
+# chauffeurs, missions. Ne jamais activer ce profil en production.
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/dev-data

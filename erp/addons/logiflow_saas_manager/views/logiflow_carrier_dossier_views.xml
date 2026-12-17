@@ -1,0 +1,246 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="logiflow_carrier_dossier_view_list" model="ir.ui.view">
+        <field name="name">logiflow.carrier.dossier.list</field>
+        <field name="model">logiflow.carrier.dossier</field>
+        <field name="arch" type="xml">
+            <list string="Dossiers transporteurs">
+                <header>
+                    <button name="action_sync_registrations" type="object" string="Synchroniser les inscriptions"
+                            icon="fa-refresh" class="btn-secondary" display="always"/>
+                </header>
+                <field name="reference"/>
+                <field name="name"/>
+                <field name="origin" optional="show"/>
+                <field name="city" optional="show"/>
+                <field name="user_id" widget="many2one_avatar_user" optional="show"/>
+                <field name="compliance_user_id" widget="many2one_avatar_user" optional="hide"/>
+                <field name="current_subscription_id" optional="show"/>
+                <field name="documents_validated_count" string="Pièces validées" optional="show"/>
+                <field name="tenant_id" optional="hide"/>
+                <field name="marketplace_block_proposed" optional="hide"/>
+                <field name="state" widget="badge"
+                       decoration-info="state in ('draft', 'under_review')"
+                       decoration-warning="state in ('approved', 'provisioning')"
+                       decoration-success="state == 'active'"
+                       decoration-danger="state == 'suspended'"
+                       decoration-muted="state == 'closed'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="logiflow_carrier_dossier_view_form" model="ir.ui.view">
+        <field name="name">logiflow.carrier.dossier.form</field>
+        <field name="model">logiflow.carrier.dossier</field>
+        <field name="arch" type="xml">
+            <form string="Dossier transporteur">
+                <header>
+                    <button name="action_submit" type="object" string="Soumettre à la conformité"
+                            class="btn-primary" invisible="state != 'draft' or origin == 'self_registration'"
+                            groups="logiflow_saas_manager.group_logiflow_commercial"/>
+                    <button name="action_approve" type="object" string="Approuver" class="btn-primary"
+                            invisible="state != 'under_review'"
+                            groups="logiflow_saas_manager.group_logiflow_compliance"/>
+                    <button name="action_send_back" type="object" string="Renvoyer (pièces refusées)"
+                            invisible="state != 'under_review'"
+                            groups="logiflow_saas_manager.group_logiflow_compliance"/>
+                    <button name="action_activate" type="object" string="Activer" class="btn-primary"
+                            invisible="state != 'approved'"
+                            groups="logiflow_saas_manager.group_logiflow_admin"/>
+                    <button name="action_activate" type="object" string="Relancer le provisioning"
+                            class="btn-primary" invisible="state != 'provisioning'"
+                            groups="logiflow_saas_manager.group_logiflow_admin"/>
+                    <button name="action_suspend" type="object" string="Suspendre"
+                            invisible="state != 'active'"
+                            groups="logiflow_saas_manager.group_logiflow_admin"/>
+                    <button name="action_reactivate" type="object" string="Réactiver" class="btn-primary"
+                            invisible="state != 'suspended'"
+                            groups="logiflow_saas_manager.group_logiflow_admin"/>
+                    <button name="action_publish_marketplace" type="object" string="Publier sur la marketplace"
+                            class="btn-primary"
+                            invisible="not tenant_id or state != 'active' or marketplace_status != 'none'"
+                            groups="logiflow_saas_manager.group_logiflow_compliance"
+                            confirm="Le transporteur doit d'abord avoir cliqué « Demander la publication » dans LogiSphere (Vitrine marketplace). Publier son profil ?"/>
+                    <button name="action_block_marketplace" type="object" string="Bloquer sur la marketplace"
+                            invisible="not tenant_id or marketplace_status == 'blocked' or state == 'closed'"
+                            groups="logiflow_saas_manager.group_logiflow_compliance"
+                            confirm="Retirer ce transporteur de la marketplace ?"/>
+                    <button name="action_close" type="object" string="Clôturer"
+                            invisible="state not in ('active', 'suspended')"
+                            groups="logiflow_saas_manager.group_logiflow_admin"
+                            confirm="Clôturer définitivement ce transporteur ? Les données restent conservées."/>
+                    <field name="state" widget="statusbar"
+                           statusbar_visible="draft,under_review,approved,provisioning,active"/>
+                </header>
+                <div class="alert alert-danger mb-0" role="alert" invisible="not last_error">
+                    <strong>Dernière erreur d'intégration : </strong><field name="last_error" class="d-inline"/>
+                </div>
+                <div class="alert alert-warning mb-0" role="alert" invisible="not marketplace_block_proposed">
+                    Une pièce critique a expiré : le blocage marketplace est proposé (US-LFA-04).
+                </div>
+                <div class="alert alert-info mb-0" role="alert" invisible="state != 'draft' or not review_note">
+                    <strong>Renvoyé par la conformité : </strong><field name="review_note" class="d-inline"/>
+                </div>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_documents" type="object" class="oe_stat_button" icon="fa-files-o">
+                            <field name="documents_validated_count" widget="statinfo" string="Pièces validées"/>
+                        </button>
+                        <button name="action_view_subscriptions" type="object" class="oe_stat_button" icon="fa-refresh">
+                            <div class="o_stat_info">
+                                <span class="o_stat_text">Abonnements</span>
+                            </div>
+                        </button>
+                        <button name="action_view_jobs" type="object" class="oe_stat_button" icon="fa-exchange"
+                                groups="logiflow_saas_manager.group_logiflow_admin">
+                            <field name="integration_job_pending_count" widget="statinfo" string="Envois en attente"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" placeholder="Raison sociale du transporteur"
+                                   readonly="state not in ('draft', 'under_review')"/></h1>
+                        <h3><field name="reference" readonly="1"/></h3>
+                    </div>
+                    <group>
+                        <group string="Entreprise">
+                            <field name="partner_id"/>
+                            <field name="ice"/>
+                            <field name="rc_number"/>
+                            <field name="city"/>
+                            <field name="phone"/>
+                            <field name="lead_id" invisible="not lead_id"/>
+                            <field name="origin"/>
+                        </group>
+                        <group string="Suivi">
+                            <field name="user_id" widget="many2one_avatar_user"/>
+                            <field name="compliance_user_id" widget="many2one_avatar_user"/>
+                            <field name="admin_email" widget="email"
+                                   readonly="state not in ('draft', 'under_review', 'approved', 'provisioning')"/>
+                            <field name="admin_locale"/>
+                            <field name="submitted_date"/>
+                            <field name="approved_by_id"/>
+                            <field name="approved_date"/>
+                            <field name="suspension_reason" invisible="state != 'suspended'"/>
+                        </group>
+                    </group>
+                    <div class="text-danger" invisible="not missing_document_labels or state != 'draft'">
+                        Pièces manquantes : <field name="missing_document_labels" class="d-inline"/>
+                    </div>
+                    <notebook>
+                        <page string="Pièces de conformité" name="documents">
+                            <field name="document_ids" readonly="state in ('closed',)">
+                                <list editable="bottom" decoration-success="state == 'validated'"
+                                      decoration-danger="state == 'refused' or expiry_status == 'expired'"
+                                      decoration-warning="state == 'complement' or expiry_status == 'expiring'">
+                                    <field name="doc_type"/>
+                                    <field name="name"/>
+                                    <field name="file" filename="file_name" widget="binary"/>
+                                    <field name="file_name" column_invisible="1"/>
+                                    <field name="issue_date" optional="hide"/>
+                                    <field name="expiry_date"/>
+                                    <field name="expiry_status" widget="badge" optional="show"/>
+                                    <field name="state" widget="badge"/>
+                                    <field name="refusal_reason" optional="show"/>
+                                    <button name="action_validate" type="object" icon="fa-check" title="Valider"
+                                            invisible="state == 'validated'"
+                                            groups="logiflow_saas_manager.group_logiflow_compliance"/>
+                                    <button name="action_refuse" type="object" icon="fa-times" title="Refuser"
+                                            invisible="state == 'refused'"
+                                            groups="logiflow_saas_manager.group_logiflow_compliance"/>
+                                    <button name="action_request_complement" type="object" icon="fa-question"
+                                            title="Demander un complément"
+                                            groups="logiflow_saas_manager.group_logiflow_compliance"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Abonnement" name="subscription">
+                            <field name="subscription_ids" readonly="1">
+                                <list>
+                                    <field name="name"/>
+                                    <field name="plan_id"/>
+                                    <field name="monthly_amount"/>
+                                    <field name="currency_id" column_invisible="1"/>
+                                    <field name="date_start"/>
+                                    <field name="date_end"/>
+                                    <field name="entitlement_version"/>
+                                    <field name="sync_state" widget="badge"/>
+                                    <field name="state" widget="badge"/>
+                                </list>
+                            </field>
+                            <field name="current_subscription_id" invisible="1"/>
+                            <field name="has_running_subscription" invisible="1"/>
+                        </page>
+                        <page string="LogiSphere (Spring Boot)" name="integration"
+                              groups="logiflow_saas_manager.group_logiflow_admin">
+                            <group>
+                                <group string="Provisioning">
+                                    <field name="tenant_id"/>
+                                    <field name="provisioning_key"/>
+                                    <field name="provisioned_date"/>
+                                    <field name="marketplace_status"/>
+                                    <field name="marketplace_block_proposed"/>
+                                    <field name="closed_date" invisible="state != 'closed'"/>
+                                </group>
+                                <group string="Consommation">
+                                    <button name="action_refresh_usage" type="object" string="Lire la consommation"
+                                            icon="fa-tachometer" class="btn-secondary" colspan="2"
+                                            invisible="not tenant_id"/>
+                                    <field name="usage_date"/>
+                                </group>
+                            </group>
+                            <field name="usage_html" nolabel="1"/>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="logiflow_carrier_dossier_view_search" model="ir.ui.view">
+        <field name="name">logiflow.carrier.dossier.search</field>
+        <field name="model">logiflow.carrier.dossier</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="reference"/>
+                <field name="ice"/>
+                <field name="tenant_id"/>
+                <field name="user_id"/>
+                <filter name="to_review" string="À vérifier" domain="[('state', '=', 'under_review')]"/>
+                <filter name="approved" string="À activer" domain="[('state', 'in', ('approved', 'provisioning'))]"/>
+                <filter name="active" string="Actifs" domain="[('state', '=', 'active')]"/>
+                <filter name="suspended" string="Suspendus" domain="[('state', '=', 'suspended')]"/>
+                <separator/>
+                <filter name="block_proposed" string="Blocage proposé" domain="[('marketplace_block_proposed', '=', True)]"/>
+                <filter name="with_error" string="Erreur d'intégration" domain="[('last_error', '!=', False)]"/>
+                <filter name="my_dossiers" string="Mes dossiers" domain="[('user_id', '=', uid)]"/>
+                <filter name="self_registration" string="Inscriptions du site"
+                        domain="[('origin', '=', 'self_registration')]"/>
+                <group>
+                    <filter name="group_state" string="Statut" context="{'group_by': 'state'}"/>
+                    <filter name="group_user" string="Commercial" context="{'group_by': 'user_id'}"/>
+                    <filter name="group_origin" string="Origine" context="{'group_by': 'origin'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="logiflow_carrier_dossier_action" model="ir.actions.act_window">
+        <field name="name">Dossiers transporteurs</field>
+        <field name="res_model">logiflow.carrier.dossier</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Créez le premier dossier transporteur</p>
+            <p>Un dossier naît d'une opportunité CRM gagnée, passe par la conformité puis est activé dans LogiSphere.</p>
+        </field>
+    </record>
+
+    <record id="logiflow_carrier_dossier_action_review" model="ir.actions.act_window">
+        <field name="name">Dossiers à vérifier</field>
+        <field name="res_model">logiflow.carrier.dossier</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{'search_default_to_review': 1}</field>
+    </record>
+</odoo>

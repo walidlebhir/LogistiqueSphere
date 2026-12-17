@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <!-- Relance des appels vers Spring Boot en échec (US-LFA-07 CA2). -->
+        <record id="ir_cron_logiflow_integration_jobs" model="ir.cron">
+            <field name="name">LogiFlow : relancer la file d'intégration Spring Boot</field>
+            <field name="model_id" ref="model_logiflow_integration_job"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_process()</field>
+            <field name="user_id" ref="base.user_root"/>
+            <field name="interval_number">5</field>
+            <field name="interval_type">minutes</field>
+        </record>
+        <!-- Import des comptes transporteurs créés sur le site (GET /internal/tenants/pending). -->
+        <record id="ir_cron_logiflow_sync_registrations" model="ir.cron">
+            <field name="name">LogiFlow : importer les inscriptions transporteurs du site</field>
+            <field name="model_id" ref="model_logiflow_carrier_dossier"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_sync_registrations()</field>
+            <field name="user_id" ref="base.user_root"/>
+            <field name="interval_number">5</field>
+            <field name="interval_type">minutes</field>
+        </record>
+        <!-- Revue périodique des pièces qui expirent (US-LFA-04). -->
+        <record id="ir_cron_logiflow_document_expiry" model="ir.cron">
+            <field name="name">LogiFlow : expirations des pièces de conformité</field>
+            <field name="model_id" ref="model_logiflow_compliance_document"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_check_expirations()</field>
+            <field name="user_id" ref="base.user_root"/>
+            <field name="interval_number">1</field>
+            <field name="interval_type">days</field>
+        </record>
+    </data>
+</odoo>

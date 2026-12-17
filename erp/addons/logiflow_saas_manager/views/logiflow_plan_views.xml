@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="logiflow_plan_view_list" model="ir.ui.view">
+        <field name="name">logiflow.plan.list</field>
+        <field name="model">logiflow.plan</field>
+        <field name="arch" type="xml">
+            <list string="Plans">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="code"/>
+                <field name="monthly_price"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="trial_days"/>
+                <field name="quota_users"/>
+                <field name="quota_vehicles"/>
+                <field name="quota_shipments_monthly"/>
+                <field name="subscription_count" string="Abonnements"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="logiflow_plan_view_form" model="ir.ui.view">
+        <field name="name">logiflow.plan.form</field>
+        <field name="model">logiflow.plan</field>
+        <field name="arch" type="xml">
+            <form string="Plan">
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="name" placeholder="Ex. Pro"/></h1>
+                    </div>
+                    <group>
+                        <group string="Offre">
+                            <field name="code"/>
+                            <field name="monthly_price"/>
+                            <field name="currency_id"/>
+                            <field name="trial_days"/>
+                            <field name="active"/>
+                        </group>
+                        <group string="Quotas (0 = illimité)">
+                            <field name="quota_users"/>
+                            <field name="quota_vehicles"/>
+                            <field name="quota_shipments_monthly"/>
+                            <field name="quota_api_calls"/>
+                            <field name="quota_ai_tokens"/>
+                        </group>
+                    </group>
+                    <field name="feature_ids" widget="many2many_tags"/>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="logiflow_plan_action" model="ir.actions.act_window">
+        <field name="name">Plans</field>
+        <field name="res_model">logiflow.plan</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="logiflow_plan_feature_view_list" model="ir.ui.view">
+        <field name="name">logiflow.plan.feature.list</field>
+        <field name="model">logiflow.plan.feature</field>
+        <field name="arch" type="xml">
+            <list string="Fonctionnalités" editable="bottom">
+                <field name="name"/>
+                <field name="code"/>
+                <field name="premium"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="logiflow_plan_feature_action" model="ir.actions.act_window">
+        <field name="name">Fonctionnalités</field>
+        <field name="res_model">logiflow.plan.feature</field>
+        <field name="view_mode">list</field>
+    </record>
+</odoo>

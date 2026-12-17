@@ -1,0 +1,78 @@
+# LogiFlow / logisphere : environnement Docker de développement
+#   - Odoo 19 (back-office Super Admin) + sa base PostgreSQL dédiée
+#   - Base PostgreSQL du backend Spring Boot logisphere (séparée d'Odoo, comme le prévoit la spécification)
+#
+# Démarrer :  docker compose up -d
+# Arrêter   :  docker compose down        (les données restent dans les volumes)
+# Odoo      :  http://localhost:8069
+#
+# Les mots de passe sont lus dans le fichier .env à côté de ce fichier.
+
+
+
+name: logisphere
+
+services:
+  odoo-db:
+    image: postgres:17
+    container_name: logisphere-odoo-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: ${ODOO_DB_USER:-odoo}
+      POSTGRES_PASSWORD: ${ODOO_DB_PASSWORD:-odoo}
+    volumes:
+      - odoo-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${ODOO_DB_USER:-odoo} -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  odoo:
+    image: odoo:19.0
+    container_name: logisphere-odoo
+    restart: unless-stopped
+    depends_on:
+      odoo-db:
+        condition: service_healthy
+    environment:
+      HOST: odoo-db
+      PORT: 5432
+      USER: ${ODOO_DB_USER:-odoo}
+      PASSWORD: ${ODOO_DB_PASSWORD:-odoo}
+      # Module logiflow_saas_manager : appel de l'API interne du backend Spring Boot (valeurs dans .env)
+      LOGIFLOW_INTERNAL_API_KEY: ${LOGIFLOW_INTERNAL_API_KEY:-}
+      LOGIFLOW_SPRING_BASE_URL: ${LOGIFLOW_SPRING_BASE_URL:-http://host.docker.internal:8081}
+    extra_hosts:
+      # Spring Boot tourne sur la machine : host.docker.internal pointe vers elle (Windows, macOS, Linux)
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8069:8069"
+    volumes:
+      - odoo-web-data:/var/lib/odoo
+      - ./addons:/mnt/extra-addons      # modules personnalisés logiflow_*
+
+  logisphere-db:
+    image: postgis/postgis:17-3.5
+    container_name: logisphere-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: logisphere
+      POSTGRES_USER: ${LOGISPHERE_DB_USER:-logisphere}
+      POSTGRES_PASSWORD: ${LOGISPHERE_DB_PASSWORD:-logisphere}
+    ports:
+      # 5433 côté machine, car votre PostgreSQL 18 local utilise déjà 5432
+      - "5433:5432"
+    volumes:
+      - logisphere-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${LOGISPHERE_DB_USER:-logisphere} -d logisphere"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  odoo-db-data:
+  odoo-web-data:
+  logisphere-db-data:

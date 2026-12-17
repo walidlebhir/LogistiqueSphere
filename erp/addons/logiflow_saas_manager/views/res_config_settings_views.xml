@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="res_config_settings_view_form_logiflow" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.inherit.logiflow</field>
+        <field name="model">res.config.settings</field>
+        <field name="priority" eval="60"/>
+        <field name="inherit_id" ref="base.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//form" position="inside">
+                <app data-string="LogiFlow" string="LogiFlow" name="logiflow_saas_manager"
+                     groups="logiflow_saas_manager.group_logiflow_admin">
+                    <block title="Backend LogiSphere (Spring Boot)">
+                        <setting help="Adresse de l'API interne /internal/** du backend Spring Boot.">
+                            <field name="logiflow_spring_base_url"/>
+                        </setting>
+                        <setting help="Même valeur que la variable INTERNAL_API_KEY du backend (32 caractères minimum).">
+                            <field name="logiflow_spring_api_key" password="True"/>
+                        </setting>
+                        <setting help="Nombre d'envois tentés avant d'abandonner un appel et d'alerter.">
+                            <field name="logiflow_max_attempts"/>
+                        </setting>
+                    </block>
+                    <block title="Abonnements et conformité">
+                        <setting help="Durée pendant laquelle un abonnement impayé garde ses droits (RG-TR-43).">
+                            <field name="logiflow_grace_days"/>
+                        </setting>
+                        <setting help="Fichier et date d'expiration exigés pour valider une pièce. Désactivé : validation sans fichier (développement). À activer en production.">
+                            <field name="logiflow_documents_file_required"/>
+                        </setting>
+                        <setting help="Les 7 pièces doivent être validées avant d'approuver. Désactivé : seules les pièces refusées ou expirées bloquent. À activer en production.">
+                            <field name="logiflow_documents_required_for_approval"/>
+                        </setting>
+                        <setting help="Délai d'alerte avant l'expiration d'une pièce de conformité (US-LFA-04).">
+                            <field name="logiflow_document_expiry_warning_days"/>
+                        </setting>
+                    </block>
+                </app>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="logiflow_config_settings_action" model="ir.actions.act_window">
+        <field name="name">Paramètres</field>
+        <field name="res_model">res.config.settings</field>
+        <field name="view_mode">form</field>
+        <field name="view_id" ref="res_config_settings_view_form_logiflow"/>
+        <field name="context">{'module': 'logiflow_saas_manager', 'bin_size': False}</field>
+    </record>
+</odoo>

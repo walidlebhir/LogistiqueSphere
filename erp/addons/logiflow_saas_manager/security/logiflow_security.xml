@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rôles internes LogiFlow (spécification 12, §1) : Commercial, Conformité, Super administrateur. -->
+<odoo>
+    <record id="module_category_logiflow" model="ir.module.category">
+        <field name="name">LogiFlow</field>
+        <field name="sequence">50</field>
+    </record>
+
+    <record id="res_groups_privilege_logiflow" model="res.groups.privilege">
+        <field name="name">LogiFlow SaaS</field>
+        <field name="sequence">10</field>
+        <field name="category_id" ref="module_category_logiflow"/>
+    </record>
+
+    <!-- Commercial LogiFlow : prospects, devis SaaS, contrats, abonnements. Pas de validation de conformité. -->
+    <record id="group_logiflow_commercial" model="res.groups">
+        <field name="name">Commercial LogiFlow</field>
+        <field name="sequence">10</field>
+        <field name="privilege_id" ref="res_groups_privilege_logiflow"/>
+        <field name="implied_ids" eval="[(4, ref('base.group_user')), (4, ref('sales_team.group_sale_salesman'))]"/>
+    </record>
+
+    <!-- Conformité : vérification des pièces et approbation des dossiers. Pas de modification des contrats. -->
+    <record id="group_logiflow_compliance" model="res.groups">
+        <field name="name">Conformité</field>
+        <field name="sequence">20</field>
+        <field name="privilege_id" ref="res_groups_privilege_logiflow"/>
+        <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
+    </record>
+
+    <!-- Super administrateur : provisioning, suspension, clôture, configuration (MFA recommandée, RG-TR-04). -->
+    <record id="group_logiflow_admin" model="res.groups">
+        <field name="name">Super administrateur</field>
+        <field name="sequence">30</field>
+        <field name="privilege_id" ref="res_groups_privilege_logiflow"/>
+        <field name="implied_ids" eval="[(4, ref('group_logiflow_commercial')), (4, ref('group_logiflow_compliance'))]"/>
+        <field name="user_ids" eval="[(4, ref('base.user_root')), (4, ref('base.user_admin'))]"/>
+    </record>
+</odoo>

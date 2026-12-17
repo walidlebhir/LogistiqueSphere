@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Opportunité CRM → dossier transporteur DRAFT (spécification 12, US-LFA-01). -->
+<odoo>
+    <record id="crm_lead_view_form_logiflow" model="ir.ui.view">
+        <field name="name">crm.lead.form.logiflow</field>
+        <field name="model">crm.lead</field>
+        <field name="inherit_id" ref="crm.crm_lead_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_create_logiflow_dossier" type="object" string="Dossier transporteur"
+                        class="btn-secondary" invisible="type != 'opportunity' or logiflow_dossier_count"
+                        groups="logiflow_saas_manager.group_logiflow_commercial"/>
+            </xpath>
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button name="action_view_logiflow_dossiers" type="object" class="oe_stat_button" icon="fa-truck"
+                        invisible="not logiflow_dossier_count"
+                        groups="logiflow_saas_manager.group_logiflow_commercial">
+                    <field name="logiflow_dossier_count" widget="statinfo" string="Dossier transporteur"/>
+                </button>
+            </xpath>
+        </field>
+    </record>
+</odoo>

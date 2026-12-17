@@ -1,0 +1,253 @@
+<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Inter,sans-serif;color:#0F172A;background:#F4F6FA;-webkit-font-smoothing:antialiased;font-size:14px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:22px;letter-spacing:-.5px}
+.logo b{font-weight:800}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+.badge:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.b-green{background:#DCFCE7;color:#15803D} .b-blue{background:#DBEAFE;color:#1D4ED8}
+.b-amber{background:#FEF3C7;color:#B45309} .b-red{background:#FEE2E2;color:#B91C1C}
+.b-gray{background:#E2E8F0;color:#475569} .b-orange{background:#FFEDD5;color:#C2410C}
+.b-violet{background:#EDE9FE;color:#6D28D9}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:10px;font-weight:600;font-size:13.5px;border:1px solid transparent;white-space:nowrap}
+.btn-o{background:#F26B1D;color:#fff;box-shadow:0 6px 16px rgba(242,107,29,.28)}
+.btn-n{background:#0B1F3A;color:#fff}
+.btn-w{background:#fff;color:#0F172A;border-color:#E2E8F0}
+.btn-sm{padding:6px 11px;font-size:12.5px;border-radius:8px}
+.muted{color:#64748B}
+/* app shell */
+.app{display:flex;width:1440px;min-height:100vh}
+.side{width:252px;background:#0B1F3A;color:#CBD5E1;padding:24px 16px;display:flex;flex-direction:column;flex-shrink:0;position:relative}
+.side .logo{padding:0 8px 22px;font-size:21px}
+.tenant{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:10px 12px;display:flex;align-items:center;gap:10px;margin-bottom:22px}
+.tenant .av{width:32px;height:32px;border-radius:8px;background:#F26B1D;color:#fff;display:grid;place-items:center;font-weight:800;font-size:13px}
+.tenant small{display:block;color:#94A3B8;font-size:11px}
+.tenant div b{color:#fff;font-size:13px}
+.nav-t{font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase;color:#64748B;padding:14px 12px 8px;font-weight:700}
+.nav a{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;font-weight:500;font-size:13.5px;color:#CBD5E1;margin-bottom:2px}
+.nav a.on{background:#F26B1D;color:#fff;box-shadow:0 6px 16px rgba(242,107,29,.35)}
+.nav a .cnt{margin-left:auto;background:rgba(255,255,255,.12);color:#fff;font-size:11px;padding:2px 8px;border-radius:99px}
+.nav a.on .cnt{background:rgba(255,255,255,.25)}
+.side .me{margin-top:auto;display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,.05)}
+.avatar{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;font-size:13px;flex-shrink:0}
+.side .me b{color:#fff;font-size:13px;display:block} .side .me small{font-size:11.5px;color:#94A3B8}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.top{height:68px;background:#fff;border-bottom:1px solid #E7EBF2;display:flex;align-items:center;padding:0 28px;gap:16px}
+.searchbox{white-space:nowrap;overflow:hidden;display:flex;align-items:center;gap:10px;background:#F4F6FA;border:1px solid #E7EBF2;border-radius:10px;padding:9px 14px;width:380px;color:#94A3B8;font-size:13px}
+.searchbox kbd{margin-left:auto;font-family:Inter;font-size:11px;background:#fff;border:1px solid #E2E8F0;border-radius:5px;padding:1px 6px;color:#64748B}
+.iconbtn{width:40px;height:40px;border-radius:10px;border:1px solid #E7EBF2;display:grid;place-items:center;color:#475569;position:relative;background:#fff}
+.iconbtn .dot{position:absolute;top:8px;right:9px;width:8px;height:8px;border-radius:50%;background:#F26B1D;border:2px solid #fff}
+.lang{font-size:13px;font-weight:600;color:#475569;border:1px solid #E7EBF2;border-radius:10px;padding:9px 12px}
+.content{padding:26px 28px 32px}
+.ph{display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:22px}
+.ph h1{font-size:24px;font-weight:800;letter-spacing:-.5px}
+.ph p{color:#64748B;margin-top:4px}
+.ph .acts{display:flex;gap:10px}
+.grid{display:grid;gap:18px} .grid>*{min-width:0}
+.card{background:#fff;border:1px solid #E7EBF2;border-radius:16px;padding:20px;box-shadow:0 1px 2px rgba(15,23,42,.03)}
+.card h3{font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px}
+.ch{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+.ch .link{color:#F26B1D;font-weight:600;font-size:13px}
+.kpi{display:flex;flex-direction:column;gap:10px;position:relative;overflow:hidden}
+.kpi .ic{width:42px;height:42px;border-radius:12px;display:grid;place-items:center}
+.kpi .row{display:flex;justify-content:space-between;align-items:flex-start}
+.kpi .lbl{color:#64748B;font-size:13px;font-weight:500}
+.kpi .val{font-size:26px;font-weight:800;letter-spacing:-.6px}
+.kpi .val small{font-size:14px;font-weight:600;color:#64748B;margin-left:3px}
+.delta{font-size:12px;font-weight:600}
+.up{color:#16A34A} .down{color:#DC2626}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.6px;color:#94A3B8;font-weight:600;padding:0 12px 10px;border-bottom:1px solid #EEF1F6}
+td{white-space:nowrap;padding:13px 12px;border-bottom:1px solid #F1F4F8;font-size:13.5px;vertical-align:middle}
+tr:last-child td{border-bottom:0}
+.ref{font-family:'JetBrains Mono';font-size:12.5px;font-weight:600;color:#13294B}
+.bar{height:8px;background:#EEF1F6;border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:99px;background:#F26B1D}
+.chip{white-space:nowrap;display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:9px;background:#F4F6FA;font-size:12.5px;font-weight:600;color:#475569;border:1px solid #E7EBF2}
+.chip.on{background:#0B1F3A;color:#fff;border-color:#0B1F3A}
+.legend{display:flex;gap:16px;font-size:12.5px;color:#475569}
+.legend span{white-space:nowrap;display:flex;align-items:center;gap:6px}
+.legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+
+body{background:#fff;width:1440px}
+.wrap{width:1200px;margin:0 auto}
+.topbar{background:#081629;color:#94A3B8;font-size:12.5px}
+.topbar .wrap{display:flex;gap:24px;align-items:center;height:38px}
+.topbar span{display:flex;align-items:center;gap:7px}
+header.nv{background:#0B1F3A;position:relative;z-index:3}
+header.nv .wrap{display:flex;align-items:center;height:82px;gap:40px}
+header.nv nav{display:flex;gap:30px;font-weight:500;font-size:14.5px;color:#CBD5E1}
+header.nv nav a.on{color:#F26B1D;position:relative}
+header.nv nav a.on:after{content:"";position:absolute;left:0;right:0;bottom:-10px;height:2px;background:#F26B1D}
+.hero{background:radial-gradient(1200px 600px at 75% 20%,#1B3A66 0%,#0B1F3A 55%);color:#fff;position:relative;overflow:hidden;padding:70px 0 130px}
+.hero:before{content:"";position:absolute;right:-160px;bottom:-60px;width:900px;height:260px;background:#F26B1D;transform:skewY(-8deg);opacity:.95}
+.hero:after{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.07) 1px,transparent 1px);background-size:22px 22px}
+.hero .wrap{display:grid;grid-template-columns:1fr 1.05fr;gap:50px;position:relative;z-index:2}
+.pill{display:inline-flex;align-items:center;gap:8px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.06);padding:7px 14px;border-radius:99px;font-size:13px;font-weight:500}
+.pill i{width:8px;height:8px;border-radius:50%;background:#F26B1D;box-shadow:0 0 0 4px rgba(242,107,29,.25)}
+.hero h1{font-size:54px;line-height:1.08;font-weight:800;letter-spacing:-1.6px;margin:22px 0 18px}
+.hero h1 em{font-style:normal;color:#F26B1D}
+.hero p.lead{font-size:17px;line-height:1.6;color:#CBD5E1;max-width:520px}
+.quote{margin-top:34px;background:#fff;border-radius:18px;padding:8px;color:#0F172A;box-shadow:0 30px 60px rgba(0,0,0,.35);width:560px}
+.quote .tabs{display:flex;gap:4px;padding:6px 6px 10px}
+.quote .tabs span{padding:8px 14px;border-radius:9px;font-weight:600;font-size:13px;color:#64748B;display:flex;gap:7px;align-items:center}
+.quote .tabs span.on{background:#FFF1E8;color:#F26B1D}
+.qf{display:grid;grid-template-columns:1fr 1fr .7fr auto;gap:6px;padding:0 6px 6px}
+.qf div{background:#F4F6FA;border-radius:10px;padding:10px 12px}
+.qf label{font-size:11px;color:#64748B;font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+.qf b{display:block;font-size:14px;margin-top:3px}
+.qf .btn{height:100%;border-radius:10px}
+.trust{display:flex;gap:26px;margin-top:26px;font-size:13px;color:#CBD5E1}
+.trust span{display:flex;align-items:center;gap:7px}
+/* mock stack */
+.stack{position:relative;height:560px}
+.mock{position:absolute;background:#fff;border-radius:16px;box-shadow:0 30px 70px rgba(0,0,0,.4);color:#0F172A;overflow:hidden}
+.m1{left:0;top:10px;width:600px;height:400px}
+.m1 .bar-top{height:34px;background:#F1F4F8;display:flex;align-items:center;gap:6px;padding:0 14px}
+.m1 .bar-top i{width:10px;height:10px;border-radius:50%;background:#CBD5E1}
+.m2{right:-10px;top:250px;width:290px;padding:18px}
+.m3{left:-40px;top:330px;width:270px;padding:16px;display:flex;gap:12px;align-items:center}
+.section{padding:96px 0}
+.eyebrow{display:inline-block;background:#FFF1E8;color:#F26B1D;font-weight:700;font-size:12.5px;padding:6px 14px;border-radius:99px;letter-spacing:.3px}
+.st{text-align:center;max-width:720px;margin:0 auto 52px}
+.st h2,.h2{font-size:38px;font-weight:800;letter-spacing:-1px;line-height:1.15;margin:14px 0 12px;color:#0B1F3A}
+.st p,.sub{color:#64748B;font-size:16px;line-height:1.6}
+.apps{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+.app-c{border:1px solid #E7EBF2;border-radius:20px;padding:30px;position:relative;background:#fff;box-shadow:0 10px 30px rgba(15,23,42,.05)}
+.app-c .ic{width:58px;height:58px;border-radius:16px;display:grid;place-items:center;background:#0B1F3A;color:#fff;margin-bottom:22px}
+.app-c.hl{background:#0B1F3A;color:#fff;border-color:#0B1F3A}
+.app-c.hl .ic{background:#F26B1D}
+.app-c h3{font-size:20px;font-weight:700;margin-bottom:6px}
+.app-c .for{font-size:13px;font-weight:600;color:#F26B1D;margin-bottom:14px}
+.app-c ul{list-style:none;display:grid;gap:10px;font-size:14px;color:#475569}
+.app-c.hl ul{color:#CBD5E1}
+.app-c li{display:flex;gap:10px;align-items:center}
+.app-c li svg{color:#F26B1D;flex-shrink:0}
+.stats{background:#0B1F3A;position:relative;overflow:hidden}
+.stats:after{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.06) 1px,transparent 1px);background-size:22px 22px}
+.stats .wrap{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;padding:54px 0;position:relative;z-index:1}
+.stat{border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);border-radius:16px;padding:24px;display:flex;gap:18px;align-items:center;color:#fff}
+.stat .ic{width:56px;height:56px;border-radius:14px;border:1.5px dashed #F26B1D;display:grid;place-items:center;color:#F26B1D}
+.stat b{font-size:32px;font-weight:800;display:block;letter-spacing:-.8px}
+.stat span{color:#94A3B8;font-size:13.5px}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:22px;position:relative}
+.steps:before{content:"";position:absolute;top:36px;left:12%;right:12%;border-top:2px dashed #F5B48E}
+.step{text-align:center;position:relative}
+.step .n{width:72px;height:72px;border-radius:50%;background:#fff;border:2px solid #F26B1D;display:grid;place-items:center;margin:0 auto 20px;color:#F26B1D;box-shadow:0 0 0 8px #FFF5EE}
+.step .k{font-size:12px;font-weight:700;color:#F26B1D;letter-spacing:1px}
+.step h4{font-size:18px;margin:6px 0 8px;color:#0B1F3A}
+.step p{font-size:14px;color:#64748B;line-height:1.55;padding:0 10px}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:70px;align-items:center}
+.feats{display:grid;grid-template-columns:1fr 1fr;gap:16px 22px;margin:28px 0 32px}
+.feat{display:flex;gap:12px}
+.feat .ic{width:40px;height:40px;border-radius:11px;background:#FFF1E8;color:#F26B1D;display:grid;place-items:center;flex-shrink:0}
+.feat b{display:block;font-size:14.5px;color:#0B1F3A}
+.feat span{font-size:13px;color:#64748B;line-height:1.45}
+.plans{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;align-items:stretch}
+.plan{border:1px solid #E7EBF2;border-radius:20px;padding:32px;background:#fff}
+.plan.pro{background:#0B1F3A;color:#fff;transform:translateY(-12px);box-shadow:0 30px 60px rgba(11,31,58,.3);position:relative}
+.plan .pr{font-size:40px;font-weight:800;letter-spacing:-1px;margin:16px 0 4px}
+.plan .pr small{font-size:14px;font-weight:500;color:#94A3B8}
+.plan ul{list-style:none;display:grid;gap:11px;margin:22px 0 28px;font-size:14px}
+.plan li{display:flex;gap:10px;align-items:center}
+.plan li svg{color:#16A34A} .plan.pro li svg{color:#F26B1D}
+.plan .btn{width:100%;justify-content:center;padding:13px}
+.cta{background:linear-gradient(110deg,#F26B1D,#FF8A3D);border-radius:26px;padding:50px 56px;display:flex;align-items:center;justify-content:space-between;color:#fff;position:relative;overflow:hidden}
+.cta:after{content:"";position:absolute;right:-60px;top:-80px;width:320px;height:320px;border-radius:50%;border:40px solid rgba(255,255,255,.12)}
+footer{background:#081629;color:#94A3B8;padding:64px 0 26px;margin-top:96px}
+footer .cols{display:grid;grid-template-columns:1.6fr 1fr 1fr 1fr 1.2fr;gap:40px}
+footer h5{color:#fff;font-size:15px;margin-bottom:16px}
+footer li{list-style:none;font-size:13.5px;margin-bottom:10px}
+footer .bottom{border-top:1px solid rgba(255,255,255,.08);margin-top:44px;padding-top:22px;display:flex;justify-content:space-between;font-size:13px}
+</style></head><body>
+<div class="topbar"><div class="wrap"><span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#F26B1D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>Casablanca, Maroc</span><span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#F26B1D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>contact@logisphere.ma</span>
+<span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#F26B1D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Lun – Sam · 8h00 – 19h00</span><span style="margin-left:auto">FR · العربية · EN</span></div></div>
+<header class="nv"><div class="wrap"><div class="logo"><svg width="38" height="38" viewBox="0 0 40 40">
+<circle cx="20" cy="20" r="13" fill="#F26B1D"/>
+<path d="M11 20a9 9 0 0 1 9-9" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" opacity=".9"/>
+<ellipse cx="20" cy="20" rx="19" ry="7.5" fill="none" stroke="#fff" stroke-width="2.4" transform="rotate(-25 20 20)"/>
+<circle cx="35.5" cy="12.5" r="2.6" fill="#fff"/></svg>
+<span style="color:#fff">Logi<b style="color:#F26B1D">Sphere</b></span></div><nav><a class="on">Accueil</a><a>Fonctionnalités</a><a>Transporteurs</a><a>Tarifs</a><a>Suivre un colis</a><a>Contact</a></nav>
+<div style="margin-left:auto;display:flex;gap:12px;align-items:center"><a style="color:#fff;font-weight:600;font-size:14px">Se connecter</a><a class="btn btn-o">Demander une démo <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></div></div></header>
+<section class="hero"><div class="wrap"><div>
+<span class="pill"><i></i>Marketplace logistique + TMS SaaS · Maroc</span>
+<h1>Expédiez, transportez,<br>livrez. <em>Tout au même<br>endroit.</em></h1>
+<p class="lead">LogiSphere relie les clients aux transporteurs vérifiés et donne à chaque transporteur son propre espace pour gérer offres, flotte, chauffeurs, tournées et paiements.</p>
+<div class="quote"><div class="tabs"><span class="on"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>Comparer un envoi</span><span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Suivre un colis</span></div>
+<div class="qf"><div><label>Départ</label><b>Casablanca</b></div><div><label>Arrivée</label><b>Marrakech</b></div><div><label>Poids</label><b>4,5 kg</b></div>
+<a class="btn btn-o"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Voir les offres</a></div></div>
+<div class="trust"><span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F26B1D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>Transporteurs vérifiés</span><span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F26B1D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Paiement sécurisé</span><span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F26B1D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.5a15 15 0 0 1 5-3M22 8.5a15 15 0 0 0-11-4M5 12a10 10 0 0 1 4-2.3M19 12a10 10 0 0 0-3.5-2M8.5 15.5a5 5 0 0 1 7 0M12 19h.01M3 3l18 18"/></svg>App chauffeur hors connexion</span></div>
+</div><div class="stack"><div class="mock m1"><div class="bar-top"><i></i><i></i><i></i>
+<div style="margin-left:14px;background:#fff;border-radius:6px;padding:3px 12px;font-size:10.5px;color:#64748B">business.logisphere.ma/tableau-de-bord</div></div>
+<div style="display:flex;height:366px">
+<div style="width:120px;background:#0B1F3A;padding:14px 10px"><div class="logo" style="font-size:12.5px;gap:5px"><svg width="18" height="18" viewBox="0 0 40 40">
+<circle cx="20" cy="20" r="13" fill="#F26B1D"/>
+<path d="M11 20a9 9 0 0 1 9-9" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" opacity=".9"/>
+<ellipse cx="20" cy="20" rx="19" ry="7.5" fill="none" stroke="#fff" stroke-width="2.4" transform="rotate(-25 20 20)"/>
+<circle cx="35.5" cy="12.5" r="2.6" fill="#fff"/></svg>
+<span style="color:#fff">Logi<b style="color:#F26B1D">Sphere</b></span></div>
+<div style="margin-top:16px;display:grid;gap:6px"><div style="height:22px;border-radius:6px;background:#F26B1D"></div><div style="height:22px;border-radius:6px;background:rgba(255,255,255,.07)"></div><div style="height:22px;border-radius:6px;background:rgba(255,255,255,.07)"></div><div style="height:22px;border-radius:6px;background:rgba(255,255,255,.07)"></div><div style="height:22px;border-radius:6px;background:rgba(255,255,255,.07)"></div><div style="height:22px;border-radius:6px;background:rgba(255,255,255,.07)"></div><div style="height:22px;border-radius:6px;background:rgba(255,255,255,.07)"></div><div style="height:22px;border-radius:6px;background:rgba(255,255,255,.07)"></div></div></div>
+<div style="flex:1;padding:14px;background:#F7F9FC"><div style="font-weight:800;font-size:14px;margin-bottom:10px">Bonjour, Atlas Express 👋</div>
+<div style="display:flex;gap:8px"><div style="flex:1;border:1px solid #EEF1F6;border-radius:10px;padding:10px"><div style="font-size:10px;color:#64748B">Réservations</div><div style="font-weight:800;font-size:17px;margin-top:2px">1 284</div><div style="font-size:10px;color:#16A34A;font-weight:600">▲ 12%</div></div><div style="flex:1;border:1px solid #EEF1F6;border-radius:10px;padding:10px"><div style="font-size:10px;color:#64748B">Livrés à l'heure</div><div style="font-weight:800;font-size:17px;margin-top:2px">96,2%</div><div style="font-size:10px;color:#16A34A;font-weight:600">▲ 1,4 pt</div></div><div style="flex:1;border:1px solid #EEF1F6;border-radius:10px;padding:10px"><div style="font-size:10px;color:#64748B">CA brut</div><div style="font-weight:800;font-size:17px;margin-top:2px">412k MAD</div><div style="font-size:10px;color:#16A34A;font-weight:600">▲ 8%</div></div></div>
+<div style="background:#fff;border:1px solid #EEF1F6;border-radius:10px;margin-top:10px;padding:8px">
+<svg width="100%" viewBox="0 0 440 130" style="display:block"><defs><linearGradient id="g0" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#F26B1D" stop-opacity=".22"/><stop offset="1" stop-color="#F26B1D" stop-opacity="0"/></linearGradient></defs><line x1="36" x2="434" y1="8.0" y2="8.0" stroke="#EEF1F6"/><text x="28" y="12.0" font-size="10.5" fill="#94A3B8" text-anchor="end">106</text><line x1="36" x2="434" y1="32.0" y2="32.0" stroke="#EEF1F6"/><text x="28" y="36.0" font-size="10.5" fill="#94A3B8" text-anchor="end">79</text><line x1="36" x2="434" y1="56.0" y2="56.0" stroke="#EEF1F6"/><text x="28" y="60.0" font-size="10.5" fill="#94A3B8" text-anchor="end">53</text><line x1="36" x2="434" y1="80.0" y2="80.0" stroke="#EEF1F6"/><text x="28" y="84.0" font-size="10.5" fill="#94A3B8" text-anchor="end">26</text><line x1="36" x2="434" y1="104.0" y2="104.0" stroke="#EEF1F6"/><text x="28" y="108.0" font-size="10.5" fill="#94A3B8" text-anchor="end">0</text><path d="M36.0,76.8 C54.1,76.8 54.1,65.9 72.2,65.9 C90.3,65.9 90.3,69.5 108.4,69.5 C126.5,69.5 126.5,54.1 144.5,54.1 C162.6,54.1 162.6,59.5 180.7,59.5 C198.8,59.5 198.8,47.7 216.9,47.7 C235.0,47.7 235.0,51.4 253.1,51.4 C271.2,51.4 271.2,39.6 289.3,39.6 C307.4,39.6 307.4,44.1 325.5,44.1 C343.5,44.1 343.5,31.4 361.6,31.4 C379.7,31.4 379.7,35.0 397.8,35.0 C415.9,35.0 415.9,20.5 434.0,20.5 L434.0,104 L36.0,104Z" fill="url(#g0)"/><path d="M36.0,76.8 C54.1,76.8 54.1,65.9 72.2,65.9 C90.3,65.9 90.3,69.5 108.4,69.5 C126.5,69.5 126.5,54.1 144.5,54.1 C162.6,54.1 162.6,59.5 180.7,59.5 C198.8,59.5 198.8,47.7 216.9,47.7 C235.0,47.7 235.0,51.4 253.1,51.4 C271.2,51.4 271.2,39.6 289.3,39.6 C307.4,39.6 307.4,44.1 325.5,44.1 C343.5,44.1 343.5,31.4 361.6,31.4 C379.7,31.4 379.7,35.0 397.8,35.0 C415.9,35.0 415.9,20.5 434.0,20.5" fill="none" stroke="#F26B1D" stroke-width="2.6" stroke-linecap="round"/><line x1="325.5" x2="325.5" y1="8" y2="104" stroke="#F26B1D" stroke-dasharray="3 3" opacity=".5"/><circle cx="325.5" cy="44.1" r="5.5" fill="#fff" stroke="#F26B1D" stroke-width="3"/><rect x="287.5" y="4.1" width="76" height="26" rx="7" fill="#0B1F3A"/><text x="325.5" y="21.1" font-size="12" font-weight="700" fill="#fff" text-anchor="middle">66</text></svg></div>
+<div style="display:flex;gap:8px;margin-top:8px"><div style="flex:1;background:#fff;border:1px solid #EEF1F6;border-radius:8px;padding:8px;font-size:10px;display:flex;justify-content:space-between"><span class="ref" style="font-size:9.5px">LS-4812</span><span class="badge b-blue" style="font-size:9px;padding:2px 7px">En transit</span></div><div style="flex:1;background:#fff;border:1px solid #EEF1F6;border-radius:8px;padding:8px;font-size:10px;display:flex;justify-content:space-between"><span class="ref" style="font-size:9.5px">LS-4807</span><span class="badge b-green" style="font-size:9px;padding:2px 7px">Livré</span></div></div></div></div></div><div class="mock m2"><div style="display:flex;justify-content:space-between;align-items:center">
+<div><div style="font-size:11px;color:#64748B">Suivi colis</div><div class="ref">LS-2026-004812</div></div><span class="badge b-orange">En tournée</span></div>
+<div style="margin:16px 0 6px;display:grid;gap:12px"><div style="display:flex;gap:10px;align-items:center"><div style="width:22px;height:22px;border-radius:50%;background:#16A34A;display:grid;place-items:center;color:#fff"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></div><div style="flex:1"><div style="font-size:12.5px;font-weight:600">Collecté à Casablanca</div><div style="font-size:11px;color:#94A3B8">Aujourd'hui · 08:12</div></div></div><div style="display:flex;gap:10px;align-items:center"><div style="width:22px;height:22px;border-radius:50%;background:#16A34A;display:grid;place-items:center;color:#fff"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></div><div style="flex:1"><div style="font-size:12.5px;font-weight:600">Hub Settat</div><div style="font-size:11px;color:#94A3B8">Aujourd'hui · 10:40</div></div></div><div style="display:flex;gap:10px;align-items:center"><div style="width:22px;height:22px;border-radius:50%;background:#F26B1D;display:grid;place-items:center;color:#fff"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></div><div style="flex:1"><div style="font-size:12.5px;font-weight:600">En tournée · Marrakech</div><div style="font-size:11px;color:#94A3B8">ETA 15:30 – 16:00</div></div></div><div style="display:flex;gap:10px;align-items:center"><div style="width:22px;height:22px;border-radius:50%;background:#E2E8F0;display:grid;place-items:center;color:#fff"></div><div style="flex:1"><div style="font-size:12.5px;font-weight:600">Livré</div><div style="font-size:11px;color:#94A3B8">—</div></div></div></div></div><div class="mock m3"><div style="width:44px;height:44px;border-radius:12px;background:#DCFCE7;display:grid;place-items:center;color:#16A34A"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></div>
+<div><div style="font-weight:700;font-size:14px">Paiement sécurisé</div><div style="font-size:12px;color:#64748B">Fonds libérés après livraison</div></div></div></div></div></section>
+
+<section class="section"><div class="wrap"><div class="st"><span class="eyebrow">Une plateforme, trois applications</span>
+<h2>Chaque acteur de la livraison a son espace</h2><p>Clients, transporteurs et chauffeurs travaillent sur les mêmes données, en temps réel, chacun avec les droits de son rôle.</p></div>
+<div class="apps"><div class="app-c "><div class="ic"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg></div><h3>LogiSphere Marketplace</h3>
+<div class="for">Pour les clients particuliers et professionnels</div><ul><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Comparer les transporteurs vérifiés</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Devis instantané et réservation en ligne</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Paiement carte, virement ou contre-remboursement</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Suivi en temps réel et preuve de livraison</li></ul>
+<div style="margin-top:24px;font-weight:600;color:#F26B1D;display:flex;gap:6px;align-items:center">Découvrir <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div></div><div class="app-c hl"><div class="ic"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg></div><h3>LogiSphere Business</h3>
+<div class="for">Pour les transporteurs (SaaS multi-tenant)</div><ul><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Offres, grilles tarifaires et clients</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Planification, tournées et dispatch</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Flotte, chauffeurs, hubs et agences</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Règlements, commissions et reporting</li></ul>
+<div style="margin-top:24px;font-weight:600;color:#F26B1D;display:flex;gap:6px;align-items:center">Découvrir <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div></div><div class="app-c "><div class="ic"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg></div><h3>LogiSphere Driver</h3>
+<div class="for">Pour les chauffeurs, même hors connexion</div><ul><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Missions du jour et itinéraires</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Scan des colis à chaque étape</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Signature, photo et code OTP</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Encaissement COD et incidents</li></ul>
+<div style="margin-top:24px;font-weight:600;color:#F26B1D;display:flex;gap:6px;align-items:center">Découvrir <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div></div></div></div></section>
+
+<section class="stats"><div class="wrap"><div class="stat"><div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg></div><div><b>50k+</b><span>Colis livrés</span></div></div><div class="stat"><div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h11v10H2zM13 10h4l4 4v2h-8z"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg></div><div><b>250+</b><span>Transporteurs vérifiés</span></div></div><div class="stat"><div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/></svg></div><div><b>12</b><span>Villes couvertes</span></div></div><div class="stat"><div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div><b>96%</b><span>Livrés à l'heure</span></div></div></div></section>
+
+<section class="section"><div class="wrap"><div class="st"><span class="eyebrow">Comment ça marche</span><h2>De la demande de devis à la livraison</h2>
+<p>Un parcours simple pour le client, une exécution maîtrisée pour le transporteur.</p></div><div class="steps"><div class="step"><div class="n"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div><div class="k">ÉTAPE 1</div><h4>Comparez</h4><p>Indiquez départ, arrivée et colis : les offres des transporteurs s'affichent avec prix et délai.</p></div><div class="step"><div class="n"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></svg></div><div class="k">ÉTAPE 2</div><h4>Réservez et payez</h4><p>Paiement sécurisé : le montant n'est versé au transporteur qu'après la livraison.</p></div><div class="step"><div class="n"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg></div><div class="k">ÉTAPE 3</div><h4>Suivez en direct</h4><p>Chaque scan met à jour le suivi. Le destinataire reçoit un lien sans créer de compte.</p></div><div class="step"><div class="n"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></div><div class="k">ÉTAPE 4</div><h4>Recevez</h4><p>Livraison confirmée par signature, photo ou code OTP. Notez votre transporteur.</p></div></div></div></section>
+
+<section class="section" style="background:#F7F9FC"><div class="wrap split"><div><span class="eyebrow">Pour les transporteurs</span>
+<h2 class="h2">Votre TMS complet, sans installation</h2><p class="sub">Un espace isolé et sécurisé pour votre entreprise : vos données restent les vôtres, vos équipes y accèdent selon leur rôle.</p>
+<div class="feats"><div class="feat"><div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></div><div><b>Offres et tarifs</b><span>Grilles par zone, poids et volume</span></div></div><div class="feat"><div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7H16"/></svg></div><div><b>Dispatch intelligent</b><span>Tournées, affectations, temps réel</span></div></div><div class="feat"><div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5l8-2v18M12 8h8v13M8 8h.01M8 12h.01M8 16h.01M16 12h.01M16 16h.01M2 21h20"/></svg></div><div><b>Hubs et agences</b><span>Scans d'entrée, de sortie, inventaires</span></div></div><div class="feat"><div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M16 15h2"/><path d="M6 6l9-3 1 3"/></svg></div><div><b>Finance claire</b><span>Règlements, commissions, COD</span></div></div><div class="feat"><div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14.5c2.3.2 4 1.8 4.5 4.5"/></svg></div><div><b>Rôles et équipes</b><span>Admin, dispatcher, comptable…</span></div></div><div class="feat"><div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7 3 12l5 5M16 7l5 5-5 5M14 4l-4 16"/></svg></div><div><b>API et webhooks</b><span>E-commerce et partenaires</span></div></div></div><div style="display:flex;gap:12px"><a class="btn btn-n">Devenir transporteur partenaire <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a><a class="btn btn-w">Voir une démo</a></div></div>
+<div style="position:relative">
+<div style="position:absolute;inset:30px -30px -30px 30px;background:#F26B1D;border-radius:24px"></div>
+<div class="card" style="position:relative;border-radius:20px;padding:22px;box-shadow:0 30px 60px rgba(11,31,58,.18)">
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px"><b style="font-size:15px">Tournées du jour</b><span class="chip on">Aujourd'hui</span></div>
+<table><tr><th>Chauffeur</th><th>Tournée</th><th>Progression</th><th>Statut</th></tr><tr><td><div style="display:flex;gap:8px;align-items:center"><div class="avatar" style="background:#2563EB;width:28px;height:28px">YA</div><b style="font-size:13px">Youssef A.</b></div></td><td class="ref">T-CASA-07</td><td style="width:150px"><div class="bar"><i style="width:72%;background:#F26B1D"></i></div><small class="muted">72% · 13/18 arrêts</small></td><td><span class="badge b-blue">En cours</span></td></tr><tr><td><div style="display:flex;gap:8px;align-items:center"><div class="avatar" style="background:#F26B1D;width:28px;height:28px">KM</div><b style="font-size:13px">Karim M.</b></div></td><td class="ref">T-RBT-02</td><td style="width:150px"><div class="bar"><i style="width:100%;background:#16A34A"></i></div><small class="muted">100% · 11/11 arrêts</small></td><td><span class="badge b-green">Terminée</span></td></tr><tr><td><div style="display:flex;gap:8px;align-items:center"><div class="avatar" style="background:#16A34A;width:28px;height:28px">SE</div><b style="font-size:13px">Sara E.</b></div></td><td class="ref">T-CASA-09</td><td style="width:150px"><div class="bar"><i style="width:35%;background:#F26B1D"></i></div><small class="muted">35% · 6/17 arrêts</small></td><td><span class="badge b-amber">Retard 12 min</span></td></tr><tr><td><div style="display:flex;gap:8px;align-items:center"><div class="avatar" style="background:#D97706;width:28px;height:28px">HB</div><b style="font-size:13px">Hamza B.</b></div></td><td class="ref">T-MRK-03</td><td style="width:150px"><div class="bar"><i style="width:54%;background:#F26B1D"></i></div><small class="muted">54% · 7/13 arrêts</small></td><td><span class="badge b-blue">En cours</span></td></tr></table></div></div></div></section>
+
+<section class="section"><div class="wrap"><div class="st"><span class="eyebrow">Tarifs</span><h2>Des abonnements simples pour les transporteurs</h2>
+<p>Essai gratuit de 14 jours. Sans engagement. Les clients n'ont rien à payer pour utiliser la marketplace.</p></div><div class="plans"><div class="plan ">
+<div style="font-weight:700;font-size:18px">Starter</div><div class="muted" style="font-size:13.5px;margin-top:6px;">Pour démarrer sur la marketplace.</div>
+<div class="pr">490<small> MAD / mois</small></div><div style="font-size:12.5px;color:#94A3B8">+ commission par réservation marketplace</div>
+<ul><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>10 véhicules · 15 chauffeurs</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>5 utilisateurs</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Profil marketplace</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Application Driver</li></ul>
+<a class="btn btn-w">Choisir Starter</a></div><div class="plan pro"><span class="badge b-orange" style="position:absolute;top:24px;right:24px">Le plus choisi</span>
+<div style="font-weight:700;font-size:18px">Pro</div><div class="" style="font-size:13.5px;margin-top:6px;color:#94A3B8">Pour les transporteurs en croissance.</div>
+<div class="pr">1 490<small> MAD / mois</small></div><div style="font-size:12.5px;color:#94A3B8">+ commission par réservation marketplace</div>
+<ul><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>50 véhicules · 60 chauffeurs</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>20 utilisateurs</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Dispatch et tournées</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Hubs, agences, COD</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Reporting avancé</li></ul>
+<a class="btn btn-o">Démarrer l’essai gratuit</a></div><div class="plan ">
+<div style="font-weight:700;font-size:18px">Entreprise</div><div class="muted" style="font-size:13.5px;margin-top:6px;">Réseaux multi-agences et partenaires.</div>
+<div class="pr">Sur devis<small> </small></div><div style="font-size:12.5px;color:#94A3B8">+ commission par réservation marketplace</div>
+<ul><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Quotas sur mesure</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>API, webhooks et SSO</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Sous-traitance et douane</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>Accompagnement dédié</li></ul>
+<a class="btn btn-w">Choisir Entreprise</a></div></div></div></section>
+
+<section><div class="wrap"><div class="cta"><div style="position:relative;z-index:1"><h2 style="font-size:34px;font-weight:800;letter-spacing:-.8px">Prêt à digitaliser vos livraisons ?</h2>
+<p style="font-size:16px;margin-top:8px;opacity:.9">Créez votre espace transporteur en 10 minutes ou envoyez votre premier colis dès aujourd'hui.</p></div>
+<div style="display:flex;gap:12px;position:relative;z-index:1"><a class="btn" style="background:#fff;color:#0B1F3A;padding:14px 22px">Envoyer un colis</a><a class="btn btn-n" style="padding:14px 22px">Créer mon espace transporteur</a></div></div></div></section>
+
+<footer><div class="wrap"><div class="cols"><div><div class="logo"><svg width="36" height="36" viewBox="0 0 40 40">
+<circle cx="20" cy="20" r="13" fill="#F26B1D"/>
+<path d="M11 20a9 9 0 0 1 9-9" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" opacity=".9"/>
+<ellipse cx="20" cy="20" rx="19" ry="7.5" fill="none" stroke="#fff" stroke-width="2.4" transform="rotate(-25 20 20)"/>
+<circle cx="35.5" cy="12.5" r="2.6" fill="#fff"/></svg>
+<span style="color:#fff">Logi<b style="color:#F26B1D">Sphere</b></span></div><p style="margin-top:16px;font-size:13.5px;line-height:1.6;max-width:280px">La marketplace logistique et le TMS SaaS des transporteurs marocains.</p></div>
+<div><h5>Produit</h5><li>Marketplace</li><li>Business</li><li>Driver</li><li>API</li></div>
+<div><h5>Entreprise</h5><li>À propos</li><li>Carrières</li><li>Presse</li><li>Contact</li></div>
+<div><h5>Ressources</h5><li>Centre d'aide</li><li>Documentation API</li><li>Statut du service</li><li>Blog</li></div>
+<div><h5>Newsletter</h5><div style="display:flex;background:rgba(255,255,255,.06);border-radius:10px;padding:5px"><span style="padding:9px;font-size:13px;flex:1">Votre e-mail</span><a class="btn btn-o btn-sm">OK</a></div></div></div>
+<div class="bottom"><span>© 2026 LogiSphere. Tous droits réservés.</span><span>Mentions légales · Confidentialité · CGU</span></div></div></footer>
+</body></html>

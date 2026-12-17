@@ -1,0 +1,30 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_feature_commercial,feature commercial,model_logiflow_plan_feature,group_logiflow_commercial,1,0,0,0
+access_feature_compliance,feature compliance,model_logiflow_plan_feature,group_logiflow_compliance,1,0,0,0
+access_feature_admin,feature admin,model_logiflow_plan_feature,group_logiflow_admin,1,1,1,1
+access_plan_commercial,plan commercial,model_logiflow_plan,group_logiflow_commercial,1,0,0,0
+access_plan_compliance,plan compliance,model_logiflow_plan,group_logiflow_compliance,1,0,0,0
+access_plan_admin,plan admin,model_logiflow_plan,group_logiflow_admin,1,1,1,1
+access_dossier_commercial,dossier commercial,model_logiflow_carrier_dossier,group_logiflow_commercial,1,1,1,0
+access_dossier_compliance,dossier compliance,model_logiflow_carrier_dossier,group_logiflow_compliance,1,1,0,0
+access_dossier_admin,dossier admin,model_logiflow_carrier_dossier,group_logiflow_admin,1,1,1,1
+access_document_commercial,document commercial,model_logiflow_compliance_document,group_logiflow_commercial,1,1,1,0
+access_document_compliance,document compliance,model_logiflow_compliance_document,group_logiflow_compliance,1,1,1,0
+access_document_admin,document admin,model_logiflow_compliance_document,group_logiflow_admin,1,1,1,1
+access_subscription_commercial,subscription commercial,model_logiflow_subscription,group_logiflow_commercial,1,1,1,0
+access_subscription_compliance,subscription compliance,model_logiflow_subscription,group_logiflow_compliance,1,0,0,0
+access_subscription_admin,subscription admin,model_logiflow_subscription,group_logiflow_admin,1,1,1,1
+access_job_commercial,job commercial,model_logiflow_integration_job,group_logiflow_commercial,1,0,0,0
+access_job_compliance,job compliance,model_logiflow_integration_job,group_logiflow_compliance,1,0,0,0
+access_job_admin,job admin,model_logiflow_integration_job,group_logiflow_admin,1,1,1,1
+access_reason_wizard_commercial,reason wizard commercial,model_logiflow_reason_wizard,group_logiflow_commercial,1,1,1,0
+access_reason_wizard_compliance,reason wizard compliance,model_logiflow_reason_wizard,group_logiflow_compliance,1,1,1,0
+access_inbox_commercial,inbox commercial,model_logiflow_inbox_event,group_logiflow_commercial,1,0,0,0
+access_inbox_admin,inbox admin,model_logiflow_inbox_event,group_logiflow_admin,1,1,0,0
+access_finance_commercial,finance commercial,model_logiflow_finance_transaction,group_logiflow_commercial,1,0,0,0
+access_finance_admin,finance admin,model_logiflow_finance_transaction,group_logiflow_admin,1,0,0,0
+access_ticket_commercial,ticket commercial,model_logiflow_support_ticket,group_logiflow_commercial,1,1,0,0
+access_ticket_compliance,ticket compliance,model_logiflow_support_ticket,group_logiflow_compliance,1,0,0,0
+access_ticket_admin,ticket admin,model_logiflow_support_ticket,group_logiflow_admin,1,1,0,1
+access_plan_change_commercial,plan change commercial,model_logiflow_plan_change_request,group_logiflow_commercial,1,1,0,0
+access_plan_change_admin,plan change admin,model_logiflow_plan_change_request,group_logiflow_admin,1,1,0,1

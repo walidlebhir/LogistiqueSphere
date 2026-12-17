@@ -1,0 +1,73 @@
+# LogiFlow / logisphere : application complète en conteneurs
+#   - postgres  : base PostgreSQL du backend
+#   - backend   : Spring Boot (logisphere)      -> http://localhost:8081
+#   - frontend  : React/Vite servi par nginx    -> http://localhost:3000
+#
+# Préparer : copier .env.docker.example en .env (à côté de ce fichier) et remplir les secrets.
+# Démarrer : docker compose up -d --build
+# Arrêter  : docker compose down               (les données restent dans le volume)
+#
+# Odoo garde son propre docker-compose dans erp/.
+
+name: logisphere-app
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: logisphere
+      POSTGRES_USER: ${DB_USERNAME:-logisphere}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-logisphere}
+    ports:
+      # 5434 côté machine : 5432 (PostgreSQL local) et 5433 (erp/docker-compose) sont déjà pris
+      - "5434:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-logisphere} -d logisphere"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: ./logisphere
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/logisphere
+      DB_USERNAME: ${DB_USERNAME:-logisphere}
+      DB_PASSWORD: ${DB_PASSWORD:-logisphere}
+      # Obligatoires, au moins 32 caractères (le démarrage échoue sinon)
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET manquant dans .env (32 caractères minimum)}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?INTERNAL_API_KEY manquant dans .env (32 caractères minimum)}
+      # Le navigateur appelle l'API depuis http://localhost:3000
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      ACTIVATION_URL: ${ACTIVATION_URL:-http://localhost:3000/activate}
+      # Odoo (erp/docker-compose) tourne à part, joignable via la machine hôte
+      ODOO_BASE_URL: ${ODOO_BASE_URL:-http://host.docker.internal:8069}
+      ODOO_RELAY_ENABLED: ${ODOO_RELAY_ENABLED:-true}
+      # "dev" pour charger les données de démonstration (Atlas Express) ; vide en production
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8081:8081"
+
+  frontend:
+    build:
+      context: ./web/my-app
+      args:
+        # URL du backend vue par le navigateur, figée au build
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8081}
+        VITE_USE_MOCK: "false"
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+
+volumes:
+  postgres-data:
