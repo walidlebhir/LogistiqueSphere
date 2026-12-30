@@ -89,6 +89,44 @@ public class Mission extends BaseEntity implements TenantOwned {
     @Column(name = "status", nullable = false, length = 15)
     private MissionStatus status;
 
+    @Column(name = "delivery_departed_at")
+    private Instant deliveryDepartedAt;
+
+    public void recordDeliveryDeparture(Instant at) {
+        if (type != MissionType.DELIVERY || status != MissionStatus.IN_PROGRESS || deliveryDepartedAt != null
+                || parcels.size() != 1 || parcels.stream().anyMatch(p -> p.scannedAt() == null || at.isBefore(p.scannedAt()))) {
+            throw new org.saas.logisphere.shared.domain.ConflictException("DELIVERY_DEPARTURE_INVALID", "Depart non autorise");
+        }
+        deliveryDepartedAt = at;
+    }
+
+    @Column(name = "retry_of_mission_id", updatable = false)
+    private UUID retryOfMissionId;
+
+    public void linkDeliveryRetry(UUID failedMissionId) {
+        if (type != MissionType.DELIVERY || status != MissionStatus.PLANNED || retryOfMissionId != null)
+            throw new org.saas.logisphere.shared.domain.ConflictException("DELIVERY_RETRY_INVALID", "Nouvelle mission requise");
+        retryOfMissionId = Objects.requireNonNull(failedMissionId);
+    }
+
+    @Column(name = "delivery_failed_at")
+    private Instant deliveryFailedAt;
+
+    @Column(name = "delivery_failure_comment", length = 500)
+    private String deliveryFailureComment;
+
+    @Column(name = "delivery_failure_photo_id")
+    private UUID deliveryFailurePhotoId;
+
+    public void recordDeliveryFailure(Instant at, String comment, UUID photoId) {
+        if (type != MissionType.DELIVERY || status != MissionStatus.IN_PROGRESS || deliveryDepartedAt == null
+                || at.isBefore(deliveryDepartedAt) || deliveryFailedAt != null)
+            throw new org.saas.logisphere.shared.domain.ConflictException("DELIVERY_FAILURE_INVALID", "Echec de livraison non autorise");
+        deliveryFailedAt = at;
+        deliveryFailureComment = comment;
+        deliveryFailurePhotoId = photoId;
+    }
+
     @Column(name = "failure_reason", length = 50)
     private String failureReason;
 
@@ -181,14 +219,19 @@ public class Mission extends BaseEntity implements TenantOwned {
      * La mission reste (ou revient) PLANNED jusqu'à l'acceptation (RG-DSP-01).
      */
     public DriverAssignment assign(UUID driverId, UUID vehicleId, UUID assignedByEmployeeId, Instant at) {
-        requireModifiable();
-        activeAssignment().ifPresent(DriverAssignment::revoke);
+        revokeActiveAssignment();
         DriverAssignment assignment = new DriverAssignment(driverId, vehicleId, assignedByEmployeeId, at);
         assignments.add(assignment);
+        return assignment;
+    }
+
+    /** Relinquish the active assignment before persisting the replacement in the same transaction. */
+    public void revokeActiveAssignment() {
+        requireModifiable();
+        activeAssignment().ifPresent(DriverAssignment::revoke);
         if (status == MissionStatus.ASSIGNED) {
             status = LifecycleStatus.transition(status, MissionStatus.PLANNED);
         }
-        return assignment;
     }
 
     /** Le chauffeur accepte (ou acceptation directe si le tenant ne l'exige pas) : mission ASSIGNED. */

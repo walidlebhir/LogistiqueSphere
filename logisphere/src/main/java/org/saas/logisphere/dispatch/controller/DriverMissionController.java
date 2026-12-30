@@ -3,7 +3,6 @@ package org.saas.logisphere.dispatch.controller;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import org.saas.logisphere.dispatch.dto.FailMissionRequest;
 import org.saas.logisphere.dispatch.dto.MissionView;
 import org.saas.logisphere.dispatch.dto.ReasonRequest;
 import org.saas.logisphere.dispatch.service.DispatchService;
@@ -65,16 +64,18 @@ class DriverMissionController {
         return dispatch.start(CurrentUser.id(jwt), tenantId, missionId);
     }
 
+    @GetMapping("/{missionId}/pickup-contact")
+    org.springframework.http.ResponseEntity<org.saas.logisphere.shipment.dto.PickupContact> pickupContact(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable UUID tenantId, @PathVariable UUID missionId) {
+        return org.springframework.http.ResponseEntity.ok()
+                .cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(dispatch.pickupContact(CurrentUser.id(jwt), tenantId, missionId));
+    }
+
     @Operation(summary = "Terminer la mission", description = "IN_PROGRESS → COMPLETED.")
     @PostMapping("/{missionId}/complete")
     MissionView complete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID tenantId, @PathVariable UUID missionId) {
         return dispatch.complete(CurrentUser.id(jwt), tenantId, missionId);
     }
 
-    @Operation(summary = "Déclarer l'échec de la mission", description = "Motif normalisé. US-DRV-09.")
-    @PostMapping("/{missionId}/fail")
-    MissionView fail(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID tenantId, @PathVariable UUID missionId,
-                     @Valid @RequestBody FailMissionRequest request) {
-        return dispatch.fail(CurrentUser.id(jwt), tenantId, missionId, request.reason().name());
-    }
 }

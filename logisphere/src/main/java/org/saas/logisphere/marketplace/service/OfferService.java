@@ -124,11 +124,15 @@ public class OfferService {
      */
     @Transactional
     public OfferView submit(UUID userId, UUID tenantId, UUID offerId, Long expectedVersion) {
+
+
         TenantMembership member = tenants.requireMembership(tenantId, userId, MANAGERS);
         requireActiveTenant(member);
         ServiceOffer offer = requireOffer(tenantId, offerId);
         requireVersion(offer, expectedVersion);
         List<ZoneView> zones = carriers.publicCoverageZones(List.of(tenantId)).getOrDefault(tenantId, List.of());
+
+
         if (zones.stream().noneMatch(z -> !z.excluded())) {
             throw new DomainException("COVERAGE_ZONE_REQUIRED",
                     "Définissez au moins une zone de couverture avant de soumettre l'offre");
@@ -148,6 +152,8 @@ public class OfferService {
     /** PUBLISHED → SUSPENDED (US-COM-03 CA1) : retirée de la marketplace, les réservations en cours continuent. */
     @Transactional
     public OfferView suspend(UUID userId, UUID tenantId, UUID offerId, Long expectedVersion) {
+
+
         tenants.requireMembership(tenantId, userId, MANAGERS);
         ServiceOffer offer = requireOffer(tenantId, offerId);
         requireVersion(offer, expectedVersion);
@@ -278,6 +284,7 @@ public class OfferService {
         offer.defineOptions(r.homePickup(), r.relayDropoff(), r.codAllowed());
         offer.defineCashOnDelivery(r.codAllowed() ? r.codMaxAmount() : null, r.currency());
         offer.defineTransitTime(r.estimatedDaysMin(), r.estimatedDaysMax());
+        offer.defineDeliveryAttemptLimit(r.maxDeliveryAttempts());
         offer.defineAcceptance(r.acceptanceMode() == null || r.acceptanceMode().isBlank() ? AcceptanceMode.MANUAL
                 : enumValue(AcceptanceMode.class, r.acceptanceMode(), "acceptanceMode"), r.responseSlaHours());
     }
@@ -312,7 +319,7 @@ public class OfferService {
                 o.isHomePickup(), o.isRelayDropoff(), o.isCodAllowed(), o.getCodMaxAmount(), o.getCurrency(),
                 o.getEstimatedDaysMin(), o.getEstimatedDaysMax(), o.getAcceptanceMode().name(),
                 o.getResponseSlaHours(), o.getStatus().name(), o.getRejectionReason(), o.getUpdatedAt(),
-                o.getVersion());
+                o.getVersion(), o.getMaxDeliveryAttempts());
     }
 
     static OfferTerms terms(ServiceOffer o, String carrierName) {
@@ -320,6 +327,6 @@ public class OfferService {
                 o.getServiceType().name(), o.getTransportMode().name(), o.getScope().name(), o.getMaxWeightKg(),
                 o.getMaxLengthCm(), o.isHomePickup(), o.isRelayDropoff(), o.isCodAllowed(), o.getCodMaxAmount(),
                 o.getCurrency(), o.getEstimatedDaysMin(), o.getEstimatedDaysMax(),
-                o.getAcceptanceMode() == AcceptanceMode.AUTO, o.getResponseSlaHours(), o.isPublished());
+                o.getAcceptanceMode() == AcceptanceMode.AUTO, o.getResponseSlaHours(), o.isPublished(), o.getMaxDeliveryAttempts());
     }
 }

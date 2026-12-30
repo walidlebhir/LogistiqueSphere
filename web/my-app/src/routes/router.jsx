@@ -17,6 +17,8 @@ const TenantsPage = lazy(() => import('@/features/auth/TenantsPage'))
 const AccountPage = lazy(() => import('@/features/auth/AccountPage'))
 const DashboardPage = lazy(() => import('@/features/dashboard/DashboardPage'))
 const MyDayPage = lazy(() => import('@/features/driver/MyDayPage'))
+const PickupPlanningPage = lazy(() => import('@/features/dispatch/PickupPlanningPage'))
+const OperationalTrackingPage = lazy(() => import('@/features/dispatch/OperationalTrackingPage'))
 const MissionsPage = lazy(() => import('@/features/missions/MissionsPage'))
 const DispatchPage = lazy(() => import('@/features/dispatch/DispatchPage'))
 const IncidentsPage = lazy(() => import('@/features/incidents/IncidentsPage'))
@@ -35,6 +37,9 @@ const ComingSoonPage = lazy(() => import('@/features/common/ComingSoonPage'))
 const RegisterBusinessPage = lazy(() => import('@/features/b2b/RegisterBusinessPage'))
 const ProDashboardPage = lazy(() => import('@/features/b2b/ProDashboardPage'))
 const ShipmentsPage = lazy(() => import('@/features/b2b/ShipmentsPage'))
+const CustomerTrackingPage = lazy(() => import('@/features/tracking/CustomerTrackingPage'))
+const PublicTrackingPage = lazy(() => import('@/features/tracking/PublicTrackingPage'))
+const GuestTrackingPage = lazy(() => import('@/features/tracking/GuestTrackingPage'))
 const RecipientsPage = lazy(() => import('@/features/b2b/RecipientsPage'))
 const CodPage = lazy(() => import('@/features/b2b/CodPage'))
 const ProTeamPage = lazy(() => import('@/features/b2b/ProTeamPage'))
@@ -62,6 +67,8 @@ export const router = createBrowserRouter([
     element: <PublicLayout />,
     children: [
       { path: '/marketplace', element: page(<CatalogPage />) },
+      { path: '/marketplace/tracking', element: page(<PublicTrackingPage />) },
+      { path: '/marketplace/guest-tracking', element: page(<GuestTrackingPage />) },
       { path: '/marketplace/:carrierId', element: page(<CarrierPublicPage />) },
     ],
   },
@@ -70,6 +77,10 @@ export const router = createBrowserRouter([
     element: <RequireAuth />,
     children: [
       { path: '/espaces', element: page(<TenantsPage />) },
+      { element: <PublicLayout />, children: [
+        { path: '/marketplace/my-shipments', element: page(<CustomerTrackingPage />) },
+        { path: '/marketplace/my-shipments/:bookingId', element: page(<CustomerTrackingPage />) },
+      ] },
       {
         // Espace client professionnel : membre actif d'une organisation cliente (contrôle serveur à chaque appel).
         path: '/pro',
@@ -81,6 +92,7 @@ export const router = createBrowserRouter([
               { index: true, element: <Navigate to="dashboard" replace /> },
               { path: 'dashboard', element: page(<ProDashboardPage />) },
               { path: 'shipments', element: page(<ShipmentsPage />) },
+              { path: 'shipments/:bookingId', element: page(<CustomerTrackingPage pro />) },
               { path: 'carriers', element: page(<CatalogPage basePath="/pro/carriers" embedded />) },
               { path: 'carriers/:carrierId', element: page(<CarrierPublicPage basePath="/pro/carriers" embedded />) },
               { path: 'recipients', element: page(<RecipientsPage />) },
@@ -102,6 +114,9 @@ export const router = createBrowserRouter([
               { index: true, element: <TenantHome /> },
               { path: 'dashboard', element: page(<DashboardPage />) },
               { path: 'my-day', element: guarded('driver.self', <MyDayPage />) },
+              { path: 'pickup-planning', element: guarded('pickupPlanning.read', <PickupPlanningPage />) },
+              { path: 'tracking', element: guarded('tracking.read', <OperationalTrackingPage />) },
+              { path: 'tracking/:shipmentId', element: guarded('tracking.read', <OperationalTrackingPage />) },
               { path: 'missions', element: guarded('missions.read', <MissionsPage />) },
               { path: 'dispatch', element: guarded('missions.read', <DispatchPage />) },
               { path: 'incidents', element: guarded('incidents.read', <IncidentsPage />) },

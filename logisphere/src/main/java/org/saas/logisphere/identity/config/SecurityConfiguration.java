@@ -65,7 +65,7 @@ class SecurityConfiguration {
                                 "/api/v1/customers/register/individual", "/api/v1/customers/register/business",
                                 "/api/v1/carriers/register").permitAll()
                         // Marketplace publique (spec 01) : consultation des transporteurs sans compte, en lecture seule.
-                        .requestMatchers(HttpMethod.GET, "/api/v1/public/marketplace/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/public/marketplace/**", "/api/v1/public/tracking", "/api/v1/public/tracking/guest").permitAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()));

@@ -28,7 +28,7 @@ const authClient = axios.create({
 // --- Requête : en-têtes transverses -----------------------------------------
 http.interceptors.request.use((config) => {
   const { accessToken } = useAuthStore.getState()
-  if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`
+  if (accessToken && !config.skipAuth) config.headers.Authorization = `Bearer ${accessToken}`
   // RG-TR-44 : un identifiant de corrélation par requête, affiché au support en cas d'erreur.
   config.headers['X-Correlation-Id'] = crypto.randomUUID()
   config.headers['Accept-Language'] = i18n.language || 'fr'
@@ -58,7 +58,7 @@ http.interceptors.response.use(
     const original = error.config
     // Pas de refresh pour les appels qui établissent eux-mêmes la session.
     const isAuthCall = /\/auth\/(login|refresh|logout|activate)$/.test(original?.url ?? '')
-    if (error.response?.status === 401 && original && !original._retried && !isAuthCall) {
+    if (error.response?.status === 401 && original && !original._retried && !isAuthCall && !original.skipAuth) {
       original._retried = true
       try {
         refreshPromise ??= refreshSession().finally(() => {

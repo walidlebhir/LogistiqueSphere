@@ -9,5 +9,5 @@ public record OfferView(UUID id, UUID carrierId, String name, String serviceType
                         BigDecimal maxWeightKg, BigDecimal maxLengthCm, boolean homePickup, boolean relayDropoff,
                         boolean codAllowed, BigDecimal codMaxAmount, String currency, Integer estimatedDaysMin,
                         Integer estimatedDaysMax, String acceptanceMode, int responseSlaHours, String status,
-                        String rejectionReason, Instant updatedAt, Long version) {
+                        String rejectionReason, Instant updatedAt, Long version, Integer maxDeliveryAttempts) {
 }

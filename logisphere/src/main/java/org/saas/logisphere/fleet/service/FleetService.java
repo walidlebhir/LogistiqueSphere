@@ -222,6 +222,11 @@ public class FleetService {
     }
 
     /** Plusieurs véhicules du tenant (affichage des listes d'affectations). */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public Optional<VehicleSnapshot> lockForAssignment(UUID tenantId, UUID vehicleId, LocalDate day) {
+        return vehicles.lockByTenantIdAndId(tenantId, vehicleId).map(v -> snapshot(v, day));
+    }
+
     public List<VehicleSnapshot> findVehicles(UUID tenantId, java.util.Collection<UUID> ids) {
         if (ids.isEmpty()) {
             return List.of();
@@ -350,7 +355,7 @@ public class FleetService {
 
     private VehicleSnapshot snapshot(Vehicle v, LocalDate day) {
         return new VehicleSnapshot(v.getId(), v.getTenantId(), v.getPlateNumber(), v.getType(), v.getStatus(),
-                v.getMaxWeightKg(), v.getMaxVolumeM3(), v.isOperationalOn(day));
+                v.getMaxWeightKg(), v.getMaxVolumeM3(), v.isOperationalOn(day), v.getAgencyId());
     }
 
     private VehicleView view(Vehicle v) {

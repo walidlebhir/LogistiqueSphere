@@ -47,6 +47,15 @@ public class ProofOfDelivery extends BaseEntity {
     @Column(name = "signature_url", updatable = false)
     private String signatureUrl;
 
+    @Column(name = "signature_document_id", updatable = false)
+    private UUID signatureDocumentId;
+
+    @Column(name = "location_justification", length = 500, updatable = false)
+    private String locationJustification;
+
+    @Column(name = "distance_meters", updatable = false)
+    private Double distanceMeters;
+
     @Column(name = "photo_url", updatable = false)
     private String photoUrl;
 
@@ -98,6 +107,18 @@ public class ProofOfDelivery extends BaseEntity {
                                          Money codCollected, Instant deliveredAt, GeoPoint location) {
         return new ProofOfDelivery(shipmentId, missionId, method, recipientName, signatureUrl, photoUrl, otpVerified,
                 codCollected, deliveredAt, location);
+    }
+
+    public static ProofOfDelivery recordPrivateSignature(UUID shipmentId, UUID missionId, String recipientName,
+            UUID signatureDocumentId, Instant deliveredAt, GeoPoint location, Double distanceMeters, String justification) {
+        require(recipientName != null && !recipientName.isBlank(), "Nom du receptionnaire obligatoire");
+        Objects.requireNonNull(signatureDocumentId, "signatureDocumentId");
+        var proof = record(shipmentId, missionId, DeliveryMethod.SIGNATURE, recipientName.trim(),
+                "private-document:" + signatureDocumentId, null, false, null, deliveredAt, location);
+        proof.signatureDocumentId = signatureDocumentId;
+        proof.distanceMeters = distanceMeters;
+        proof.locationJustification = justification == null ? null : justification.trim();
+        return proof;
     }
 
     private static void require(boolean condition, String message) {

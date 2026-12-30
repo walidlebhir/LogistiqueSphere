@@ -70,4 +70,28 @@ class ShipmentTest {
         assertThat(shipment.getGuestTrackingToken()).hasSize(43);
         assertThat(shipment.getParcels().getFirst().getBarcode()).isEqualTo(shipment.getTrackingNumber() + "-1");
     }
+
+    @Test
+    void guestTokenIsUniqueAndTerminalReplayCannotExtendItsLifetime() {
+        var first = shipmentWithParcel();
+        var second = shipmentWithParcel();
+        assertThat(first.getGuestTrackingToken()).isNotEqualTo(second.getGuestTrackingToken());
+        assertThat(java.util.Base64.getUrlDecoder().decode(first.getGuestTrackingToken())).hasSize(32);
+        assertThat(first.guestTrackingActiveAt(NOW.plusSeconds(100_000_000))).isTrue();
+        first.changeStatus(ShipmentStatus.CANCELLED, NOW);
+        var expiry = NOW.plus(30, java.time.temporal.ChronoUnit.DAYS);
+        first.changeStatus(ShipmentStatus.CANCELLED, NOW.plusSeconds(10));
+        assertThat(first.guestTrackingExpiresAt()).isEqualTo(expiry);
+        assertThat(first.guestTrackingActiveAt(expiry.minusNanos(1))).isTrue();
+        assertThat(first.guestTrackingActiveAt(expiry)).isFalse();
+        second.revokeGuestTracking(NOW);
+        second.revokeGuestTracking(NOW.plusSeconds(10));
+        assertThat(second.getGuestTrackingRevokedAt()).isEqualTo(NOW);
+        assertThat(second.guestTrackingActiveAt(NOW)).isFalse();
+    }
+    @Test
+    void legacyShipmentWithoutConfirmedPlanningDetailsIsNotEligibleForPickup() {
+        Shipment shipment = shipmentWithParcel();
+        assertThat(shipment.isPickupPlanningEligible()).isFalse();
+    }
 }

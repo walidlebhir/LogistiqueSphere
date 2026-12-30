@@ -1,5 +1,6 @@
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { CalendarCheck, Download, FileDown, Plus, Truck, Upload, X } from 'lucide-react'
 import { PageHeader } from '@/components/ui/PageHeader'
@@ -183,6 +184,19 @@ function RequestsTable({ onBooked }) {
 }
 
 /** Réservations de l'organisation : statut, transporteur, prix garanti, numéro de suivi ; annulables avant confirmation. */
+function BusinessShipmentBadge({ booking }) {
+  const { t } = useTranslation()
+  const state = useQuery({
+    queryKey: ['b2b', 'shipment-status', booking.id],
+    queryFn: () => b2bApi.shipmentStatus(booking.id),
+    refetchInterval: 30_000,
+    enabled: booking.status === 'CONFIRMED' && Boolean(booking.trackingNumber),
+  })
+  if (state.isError) return <p className="mt-1 text-xs text-slate-500">{t('directDelivery.statusUnavailable')}</p>
+  if (!state.data?.shipmentStatus) return null
+  return <div className="mt-1"><StatusBadge domain="shipment" value={state.data.shipmentStatus} /></div>
+}
+
 function BookingsTable() {
   const { t } = useTranslation()
   const [status, setStatus] = useState('')
@@ -190,6 +204,17 @@ function BookingsTable() {
   const bookings = useBookings({ status: status || undefined, page, size: 20 })
   const [cancelling, setCancelling] = useState(null)
   const cancel = useCancelBooking()
+  const [downloading, setDownloading] = useState(null)
+  const downloadLabel = async (booking) => {
+    setDownloading(booking.id)
+    try {
+      await b2bApi.downloadLabel(booking)
+    } catch {
+      toast.error(t('pro.bookings.labelUnavailable'))
+    } finally {
+      setDownloading(null)
+    }
+  }
   return (
     <Card>
       <FilterTabs
@@ -227,15 +252,22 @@ function BookingsTable() {
                 <td><p className="font-semibold">{b.carrierName}</p><p className="text-xs text-slate-500">{b.offerName}</p></td>
                 <td className="text-[12.5px]"><bdi>{b.originCity}</bdi> → <bdi>{b.destinationCity}</bdi><p className="text-slate-500">{b.recipientName}</p></td>
                 <td className="tabular-nums">{formatMoney(b.totalAmount, b.currency)}<p className="text-xs text-slate-500">{t(`pro.book.paymentMode.${b.paymentMode}`)}</p></td>
-                <td className="font-mono text-[12.5px]" dir="ltr">{b.trackingNumber ?? '—'}</td>
+                <td className="font-mono text-[12.5px]" dir="ltr">{b.status === 'CONFIRMED' && b.trackingNumber
+                  ? <Link className="font-semibold text-brand underline-offset-4 hover:underline" to={`/pro/shipments/${b.id}`} aria-label={`${t('customerTracking.history')} ${b.trackingNumber}`}>{b.trackingNumber}</Link>
+                  : b.trackingNumber ?? '-'}</td>
                 <td>
                   <StatusBadge domain="booking" value={b.status} />
+                  <BusinessShipmentBadge booking={b} />
                   {b.status === 'PENDING_ACCEPTANCE' && b.acceptanceDueAt && (
                     <p className="mt-1 text-xs text-slate-500">{t('pro.bookings.answerBy', { date: formatDate(b.acceptanceDueAt, { dateStyle: 'short', timeStyle: 'short' }) })}</p>
                   )}
                   {b.rejectionReason && <p className="mt-1 max-w-44 text-xs text-slate-500">{rejectionLabel(t, b.rejectionReason)}</p>}
                 </td>
                 <td className="text-end">
+                    {b.status === 'CONFIRMED' && b.trackingNumber && b.pickupMode === 'HOME_PICKUP' && (
+                      <Button size="sm" variant="outline" disabled={downloading !== null} loading={downloading === b.id}
+                        onClick={() => downloadLabel(b)}><FileDown className="size-3.5" aria-hidden />{t('pro.bookings.downloadLabel')}</Button>
+                    )}
                   {['QUOTED', 'PENDING_PAYMENT', 'PENDING_ACCEPTANCE'].includes(b.status) && (
                     <Button size="sm" variant="ghost" onClick={() => setCancelling(b)}>{t('common.cancel')}</Button>
                   )}

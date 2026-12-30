@@ -97,6 +97,22 @@ export const driversApi = {
 
 // --- Dispatch ---------------------------------------------------------------------------
 export const dispatchApi = {
+  notifications: (t) => unwrap(http.get(`${T(t)}/dispatch-notifications`)),
+  operationsShipments: (t, params) => unwrap(http.get(`${T(t)}/shipments`, { params })),
+  shipmentHistory: (t, id) => unwrap(http.get(`${T(t)}/shipments/${id}/history`)),
+  historyProof: async (t, missionId, proof) => {
+    const route = { RECOVERY_PHOTO: 'pickup-proofs', RECOVERY_SIGNATURE: 'pickup-proofs', DAMAGE_PHOTO: 'pickup-proofs',
+      DELIVERY_SIGNATURE: 'delivery-signatures', DELIVERY_FAILURE_PHOTO: 'delivery-failure-photos' }[proof.kind]
+    if (!route) throw new Error('Unsupported proof type')
+    return (await http.get(`${T(t)}/missions/${missionId}/${route}/${proof.id}`, { responseType: 'blob' })).data
+  },
+  pickupPlanning: (t, params) => unwrap(http.get(`${T(t)}/pickup-planning`, { params })),
+  assignPickupAgency: (t, shipmentId, body) => unwrap(http.post(`${T(t)}/pickup-planning/${shipmentId}/assign-agency`, body)),
+  deliveryFailures: (t, params) => unwrap(http.get(`${T(t)}/delivery-failures`, { params })),
+  retryDelivery: (t, id, body) => unwrap(http.post(`${T(t)}/missions/${id}/retry-delivery`, body)),
+  deliveryFailurePhoto: async (t, id, photoId) => (await http.get(`${T(t)}/missions/${id}/delivery-failure-photos/${photoId}`, { responseType: 'blob' })).data,
+  planDelivery: (t, id, body) => unwrap(http.post(`${T(t)}/missions/${id}/plan-delivery`, body)),
+  planPickup: (t, shipmentId, body) => unwrap(http.post(`${T(t)}/pickup-planning/${shipmentId}/plan`, body)),
   overview: (t, date) => unwrap(http.get(`${T(t)}/operations/overview`, { params: { date } })),
   /** Liste paginée : filtres from, to (dates), status, type, agencyId. */
   missions: (t, params) => unwrap(http.get(`${T(t)}/missions`, { params })),
@@ -109,12 +125,36 @@ export const dispatchApi = {
 
 // --- Missions du chauffeur connecté ------------------------------------------------------
 export const myMissionsApi = {
+  scanLoad: (t, id, body, key) => unwrap(http.post(`${T(t)}/my-missions/${id}/scan-load`, body, { headers: { 'Idempotency-Key': key } })),
+  departDelivery: (t, id, body, key) => unwrap(http.post(`${T(t)}/my-missions/${id}/depart-delivery`, body, { headers: { 'Idempotency-Key': key } })),
+  confirmDelivery: (t, id, body, key) => unwrap(http.post(`${T(t)}/my-missions/${id}/confirm-delivery`, body, { headers: { 'Idempotency-Key': key } })),
+  failDelivery: (t, id, body, key) => unwrap(http.post(`${T(t)}/my-missions/${id}/fail-delivery`, body, { headers: { 'Idempotency-Key': key } })),
+  uploadDeliveryFailurePhoto: (t, id, file) => {
+    const form = new FormData()
+    form.append('file', file, file.name || 'proof.jpg')
+    return unwrap(http.post(`${T(t)}/my-missions/${id}/delivery-failure-photos`, form, { headers: { 'Content-Type': 'multipart/form-data' } }))
+  },
+  uploadDeliverySignature: (t, id, file) => {
+    const form = new FormData()
+    form.append('file', file, 'signature.png')
+    return unwrap(http.post(`${T(t)}/my-missions/${id}/delivery-signatures`, form, { headers: { 'Content-Type': 'multipart/form-data' } }))
+  },
+  verifyPickup: (t, id, body) => unwrap(http.post(`${T(t)}/my-missions/${id}/pickup-scan`, body)),
+  uploadPickupProof: (t, id, kind, file) => {
+    const form = new FormData()
+    form.append('kind', kind)
+    form.append('file', file, file.name || 'proof.png')
+    return unwrap(http.post(`${T(t)}/my-missions/${id}/pickup-proofs`, form, { headers: { 'Content-Type': 'multipart/form-data' } }))
+  },
+  confirmPickup: (t, id, body, key) => unwrap(http.post(`${T(t)}/my-missions/${id}/confirm-pickup`, body, { headers: { 'Idempotency-Key': key } })),
+  pickupContact: (t, id) => unwrap(http.get(`${T(t)}/my-missions/${id}/pickup-contact`)),
+  notifications: (t) => unwrap(http.get(`${T(t)}/my-mission-notifications`)),
   list: (t, params) => unwrap(http.get(`${T(t)}/my-missions`, { params })),
   accept: (t, id) => unwrap(http.post(`${T(t)}/my-missions/${id}/accept`)),
   decline: (t, id, reason) => unwrap(http.post(`${T(t)}/my-missions/${id}/decline`, { reason })),
   start: (t, id) => unwrap(http.post(`${T(t)}/my-missions/${id}/start`)),
   complete: (t, id) => unwrap(http.post(`${T(t)}/my-missions/${id}/complete`)),
-  fail: (t, id, reason) => unwrap(http.post(`${T(t)}/my-missions/${id}/fail`, { reason })),
+  fail: (t, id, reason, key) => unwrap(http.post(`${T(t)}/my-missions/${id}/fail`, { reason }, key ? { headers: { 'Idempotency-Key': key } } : undefined)),
 }
 
 // --- Incidents -----------------------------------------------------------------------------
@@ -201,6 +241,21 @@ export const customerApi = {
     }),
 }
 
+export const publicTrackingApi = {
+  lookup: (trackingNumber) => unwrap(http.get('/api/v1/public/tracking', { params: { trackingNumber }, skipAuth: true })),
+}
+
+export const guestTrackingApi = {
+  lookup: (token, signal) => unwrap(http.get('/api/v1/public/tracking/guest', { headers: { 'X-Guest-Tracking-Token': token }, skipAuth: true, signal })),
+}
+
+export const customerTrackingApi = {
+  guestLink: (bookingId) => unwrap(http.get(`/api/v1/customers/me/bookings/${encodeURIComponent(bookingId)}/guest-tracking`)),
+  revokeGuestLink: (bookingId) => unwrap(http.post(`/api/v1/customers/me/bookings/${encodeURIComponent(bookingId)}/guest-tracking/revoke`)),
+  list: (params) => unwrap(http.get('/api/v1/customers/me/bookings', { params })),
+  history: (bookingId) => unwrap(http.get(`/api/v1/customers/me/bookings/${encodeURIComponent(bookingId)}/history`)),
+}
+
 export const b2bApi = {
   organization: () => unwrap(http.get(ORG)),
   updateOrganization: (body) => unwrap(http.put(ORG, body)),
@@ -231,6 +286,21 @@ export const b2bApi = {
   /** Réserve une ou plusieurs demandes READY chez une offre (une réservation par demande). */
   book: (body) => unwrap(http.post(`${ORG}/bookings`, body)),
   bookings: (params) => unwrap(http.get(`${ORG}/bookings`, { params })),
+  shipmentStatus: (id) => unwrap(http.get(`${ORG}/bookings/${id}/shipment-status`)),
+  downloadLabel: async (booking) => {
+    const { data } = await http.get(`${ORG}/bookings/${booking.id}/label`, { responseType: 'blob' })
+    if (!(data instanceof Blob) || data.type !== 'application/pdf' || await data.slice(0, 5).text() !== '%PDF-') {
+      throw new Error('Invalid PDF')
+    }
+    const href = URL.createObjectURL(data)
+    const link = document.createElement('a')
+    link.href = href
+    link.download = `etiquette-${booking.trackingNumber}.pdf`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(href), 1000)
+  },
   cancelBooking: (b) => unwrap(http.post(`${ORG}/bookings/${b.id}/cancel`, null, { params: { version: b.version } })),
   /** Transporteurs publiés (choix du transporteur d'un lot). */
   publishedCarriers: () => unwrap(http.get('/api/v1/carriers/published')),

@@ -52,7 +52,8 @@ export default function TenantsPage() {
           <ChevronRight className="size-4 text-brand rtl:rotate-180" aria-hidden />
         </Link>
       )}
-      {memberships.length === 0 && pro ? null : memberships.length === 0 ? (
+      {customer?.type === 'INDIVIDUAL' && <Link to="/marketplace/my-shipments" className="mb-3 flex items-center gap-3 rounded-xl border border-brand/40 bg-brand-soft/40 p-4"><Briefcase className="size-5 text-brand" aria-hidden /><span className="flex-1 font-bold">{t('customerTracking.myShipments')}</span><ChevronRight className="size-4 text-brand rtl:rotate-180" aria-hidden /></Link>}
+      {memberships.length === 0 && (pro || customer?.type === 'INDIVIDUAL') ? null : memberships.length === 0 ? (
         <p className="rounded-lg bg-canvas p-4 text-sm text-slate-600">{t('tenants.none')}</p>
       ) : (
         <ul className="space-y-3">

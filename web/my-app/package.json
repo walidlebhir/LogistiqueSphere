@@ -8,7 +8,8 @@
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "i18n:check": "node scripts/check-i18n.mjs"
+    "i18n:check": "node scripts/check-i18n.mjs",
+    "test:pickup-workflow": "node scripts/check-pickup-workflow.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.20",

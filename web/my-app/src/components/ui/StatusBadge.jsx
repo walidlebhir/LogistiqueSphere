@@ -9,6 +9,7 @@ const TONE_BY_DOMAIN = {
   vehicle: { AVAILABLE: 'green', IN_USE: 'blue', MAINTENANCE: 'amber', OUT_OF_SERVICE: 'red' },
   availability: { AVAILABLE: 'green', ON_MISSION: 'blue', OFF_DUTY: 'gray' },
   mission: { PICKUP: 'blue', TRANSFER: 'violet', DELIVERY: 'orange', RETURN: 'red' },
+  shipment: { CREATED: 'gray', READY_FOR_PICKUP: 'blue', PICKED_UP: 'blue', IN_TRANSIT: 'blue', OUT_FOR_DELIVERY: 'orange', DELIVERED: 'green', CUSTOMS_HOLD: 'amber', DELIVERY_FAILED: 'red', RETURNING: 'amber', RETURNED: 'gray', LOST: 'red', CANCELLED: 'gray' },
   missionStatus: { PLANNED: 'gray', ASSIGNED: 'blue', IN_PROGRESS: 'orange', COMPLETED: 'green', FAILED: 'red', CANCELLED: 'gray' },
   employee: { INVITED: 'amber', ACTIVE: 'green', DISABLED: 'gray' },
   site: { ACTIVE: 'green', CLOSED: 'gray' },

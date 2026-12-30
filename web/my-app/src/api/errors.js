@@ -24,6 +24,8 @@ export function toApiError(error) {
   if (!res) return new ApiError({ status: 0, code: 'NETWORK_ERROR', detail: error?.message, correlationId })
   const body = res.data && typeof res.data === 'object' ? res.data : {}
   const { code, detail, title, errors, status: _status, type: _type, instance: _instance, ...extra } = body
+  const retryAfter = Number(res.headers?.['retry-after'])
+  if (Number.isFinite(retryAfter) && retryAfter > 0) extra.retryAfter = retryAfter
   return new ApiError({
     status: res.status,
     code: code ?? `HTTP_${res.status}`,

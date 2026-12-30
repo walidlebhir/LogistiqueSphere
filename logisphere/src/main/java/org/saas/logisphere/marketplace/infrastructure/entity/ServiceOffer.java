@@ -171,6 +171,14 @@ public class ServiceOffer extends AuditableEntity implements TenantOwned {
     }
 
     /** Mode d'acceptation et délai de réponse (US-ADM-06). */
+    @Column(name = "max_delivery_attempts")
+    private Integer maxDeliveryAttempts;
+
+    public void defineDeliveryAttemptLimit(Integer value) {
+        if (value != null && value < 1) throw new org.saas.logisphere.shared.domain.DomainException("DELIVERY_ATTEMPT_LIMIT_INVALID", "Limite positive requise");
+        maxDeliveryAttempts = value;
+    }
+
     public void defineAcceptance(AcceptanceMode mode, Integer slaHours) {
         this.acceptanceMode = Objects.requireNonNull(mode, "acceptanceMode");
         int hours = slaHours == null ? DEFAULT_SLA_HOURS : slaHours;

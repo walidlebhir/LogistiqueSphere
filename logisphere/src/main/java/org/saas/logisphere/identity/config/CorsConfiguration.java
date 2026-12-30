@@ -25,7 +25,7 @@ class CorsConfiguration {
         config.setAllowedOrigins(Arrays.stream(origins.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key", "If-Match",
-                "X-Correlation-Id", "Accept-Language"));
+                "X-Correlation-Id", "Accept-Language", "X-Guest-Tracking-Token"));
         config.setExposedHeaders(List.of("Location", "ETag", "Retry-After"));
         config.setMaxAge(Duration.ofHours(1));
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

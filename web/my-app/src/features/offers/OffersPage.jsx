@@ -116,7 +116,7 @@ export default function OffersPage() {
 
 const EMPTY = {
   name: '', serviceType: 'STANDARD', transportMode: 'ROAD', scope: 'NATIONAL', maxWeightKg: '', maxLengthCm: '', homePickup: true, relayDropoff: false,
-  codAllowed: false, codMaxAmount: '', estimatedDaysMin: '', estimatedDaysMax: '', acceptanceMode: 'MANUAL', responseSlaHours: 24,
+  codAllowed: false, codMaxAmount: '', estimatedDaysMin: '', estimatedDaysMax: '', acceptanceMode: 'MANUAL', responseSlaHours: 24, maxDeliveryAttempts: '',
 }
 const num = (v) => (v === '' || v == null ? null : Number(v))
 
@@ -138,7 +138,7 @@ function OfferForm({ tenantId, offer, onClose }) {
       maxWeightKg: num(form.maxWeightKg), maxLengthCm: num(form.maxLengthCm), homePickup: form.homePickup, relayDropoff: form.relayDropoff,
       codAllowed: form.codAllowed, codMaxAmount: form.codAllowed ? num(form.codMaxAmount) : null, currency: 'MAD',
       estimatedDaysMin: num(form.estimatedDaysMin), estimatedDaysMax: num(form.estimatedDaysMax), acceptanceMode: form.acceptanceMode,
-      responseSlaHours: num(form.responseSlaHours) ?? 24, version: offer.version,
+      responseSlaHours: num(form.responseSlaHours) ?? 24, maxDeliveryAttempts: num(form.maxDeliveryAttempts), version: offer.version,
     })
   }
   const check = (k) => (
@@ -151,6 +151,9 @@ function OfferForm({ tenantId, offer, onClose }) {
         {offer.status === 'PUBLISHED' && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 sm:col-span-2">{t('offers.publishedHint')}</p>}
         <Field label={t('offers.name')} error={errors.name} className="sm:col-span-2">
           <input className="input" required maxLength={150} value={form.name} onChange={set('name')} />
+        </Field>
+        <Field label={t('deliveryFailure.offerLimit')} error={errors.maxDeliveryAttempts}>
+          <input type="number" min="1" step="1" placeholder="3" className="input" value={form.maxDeliveryAttempts} onChange={set('maxDeliveryAttempts')} />
         </Field>
         <Field label={t('catalog.serviceTypeLabel')}>
           <select className="input" value={form.serviceType} onChange={set('serviceType')}>

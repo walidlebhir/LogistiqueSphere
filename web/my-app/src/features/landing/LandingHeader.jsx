@@ -12,7 +12,7 @@ const LINKS = [
   { href: '#features', key: 'features' },
   { href: '#pro', key: 'pro' },
   { href: '#pricing', key: 'pricing' },
-  { href: '#track', key: 'track' },
+  { href: '/marketplace/tracking', key: 'track' },
   { href: '#contact', key: 'contact' },
 ]
 

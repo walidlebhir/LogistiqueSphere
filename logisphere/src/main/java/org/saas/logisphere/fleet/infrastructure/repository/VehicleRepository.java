@@ -22,6 +22,10 @@ public interface VehicleRepository extends JpaRepository<Vehicle, UUID> {
 
     Optional<Vehicle> findByTenantIdAndId(UUID tenantId, UUID id);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select v from Vehicle v where v.tenantId = :tenantId and v.id = :id")
+    Optional<Vehicle> lockByTenantIdAndId(@Param("tenantId") UUID tenantId, @Param("id") UUID id);
+
     boolean existsByTenantIdAndPlateNumber(UUID tenantId, String plateNumber);
 
     List<Vehicle> findAllByTenantIdAndStatus(UUID tenantId, VehicleStatus status);

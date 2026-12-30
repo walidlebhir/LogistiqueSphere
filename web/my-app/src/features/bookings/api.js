@@ -22,14 +22,14 @@ export const useCarrierBookings = (tenantId, params) =>
 export const useAcceptBooking = (tenantId) =>
   useApiMutation({
     mutationFn: (b) => carrierBookingsApi.accept(tenantId, b),
-    invalidate: [all.carrierBookings(tenantId)],
+    invalidate: [all.carrierBookings(tenantId), all.pickupPlanning(tenantId)],
     successMessage: (b) => i18n.t('bookings.accepted', { ref: b.reference, tracking: b.trackingNumber }),
   })
 
 export const useAcceptBookings = (tenantId, onSuccess) =>
   useApiMutation({
     mutationFn: (ids) => carrierBookingsApi.acceptAll(tenantId, ids),
-    invalidate: [all.carrierBookings(tenantId)],
+    invalidate: [all.carrierBookings(tenantId), all.pickupPlanning(tenantId)],
     successMessage: (list) => i18n.t('bookings.acceptedMany', { count: list.length }),
     onSuccess,
   })
@@ -37,7 +37,7 @@ export const useAcceptBookings = (tenantId, onSuccess) =>
 export const useRejectBooking = (tenantId, onSuccess) =>
   useApiMutation({
     mutationFn: ({ booking, reason, comment }) => carrierBookingsApi.reject(tenantId, booking, reason, comment),
-    invalidate: [all.carrierBookings(tenantId)],
+    invalidate: [all.carrierBookings(tenantId), all.pickupPlanning(tenantId)],
     successMessage: (b) => i18n.t('bookings.rejected', { ref: b.reference }),
     onSuccess,
     silentErrors: true,

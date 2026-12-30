@@ -10,5 +10,7 @@ import java.util.UUID;
 
 public interface DocumentMetadataRepository extends JpaRepository<DocumentMetadata, UUID> {
 
+    java.util.Optional<DocumentMetadata> findByTenantIdAndId(UUID tenantId, UUID id);
+
     List<DocumentMetadata> findAllByOwnerTypeAndOwnerId(DocumentOwnerType ownerType, UUID ownerId);
 }

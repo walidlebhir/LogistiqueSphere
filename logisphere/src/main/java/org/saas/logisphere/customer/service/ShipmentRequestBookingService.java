@@ -37,6 +37,18 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class ShipmentRequestBookingService {
 
+    public org.saas.logisphere.customer.dto.AddressView pickupAddress(UUID organizationId, UUID customerId, UUID addressId) {
+        var address = organizationId != null ? addresses.findByOrganizationIdAndId(organizationId, addressId)
+                : addresses.findByCustomerIdAndId(customerId, addressId);
+        return address.map(CustomerService::addressView).orElseThrow(() -> new NotFoundException("Adresse de collecte introuvable"));
+    }
+
+    public java.util.Optional<org.saas.logisphere.customer.dto.AddressView> deliveryAddress(UUID organizationId, UUID customerId, UUID addressId) {
+        var address = organizationId != null ? addresses.findByOrganizationIdAndId(organizationId, addressId)
+                : addresses.findByCustomerIdAndId(customerId, addressId);
+        return address.map(CustomerService::addressView);
+    }
+
     /** Taille maximale d'un lot réservé en une fois (transaction courte, verrous peu nombreux). */
     public static final int MAX_BATCH = 100;
 
@@ -57,6 +69,16 @@ public class ShipmentRequestBookingService {
     public BusinessMember requireMember(UUID userId) {
         Customer c = access.requireBusinessMember(userId);
         return new BusinessMember(c.getId(), c.getUserId(), c.getOrganizationId(), c.isOrganizationOwner());
+    }
+
+    public org.saas.logisphere.customer.dto.CustomerBookingScope trackingScope(UUID userId) {
+        Customer customer = access.requireCustomer(userId);
+        if (customer.getType() == org.saas.logisphere.customer.infrastructure.entity.CustomerType.BUSINESS) {
+            customer = access.requireBusinessMember(userId);
+            if (customer.getOrganizationId() == null) throw new NotFoundException("Organisation introuvable");
+        }
+        return new org.saas.logisphere.customer.dto.CustomerBookingScope(customer.getId(),
+                customer.getType() == org.saas.logisphere.customer.infrastructure.entity.CustomerType.BUSINESS ? customer.getOrganizationId() : null);
     }
 
     /** Lecture sans verrou d'une demande READY (comparaison des offres avant réservation). */

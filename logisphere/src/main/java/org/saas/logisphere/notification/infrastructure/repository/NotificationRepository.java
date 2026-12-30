@@ -10,6 +10,9 @@ import java.util.UUID;
 
 public interface NotificationRepository extends JpaRepository<Notification, UUID> {
 
+    List<Notification> findTop50ByTenantIdAndRecipientUserIdAndChannelOrderByCreatedAtDesc(
+            UUID tenantId, UUID recipientUserId, org.saas.logisphere.notification.infrastructure.entity.NotificationChannel channel);
+
     boolean existsByDeduplicationKey(String deduplicationKey);
 
     List<Notification> findTop100ByStatusOrderByCreatedAtAsc(NotificationStatus status);

@@ -21,6 +21,10 @@ public interface MissionRepository extends JpaRepository<Mission, UUID> {
     @EntityGraph(attributePaths = "assignments")
     Optional<Mission> findByIdAndTenantId(UUID id, UUID tenantId);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from Mission m where m.id = :id and m.tenantId = :tenantId")
+    Optional<Mission> lockByIdAndTenantId(@Param("id") UUID id, @Param("tenantId") UUID tenantId);
+
     List<Mission> findAllByTenantIdAndScheduledDate(UUID tenantId, LocalDate scheduledDate);
 
     /**
@@ -113,6 +117,69 @@ public interface MissionRepository extends JpaRepository<Mission, UUID> {
             """)
     long countOtherInProgressForDriver(@Param("tenantId") UUID tenantId, @Param("driverId") UUID driverId,
                                        @Param("excludedMissionId") UUID excludedMissionId);
+
+    /** Colis réservés par une collecte active du tenant, indépendamment du périmètre d'agence. */
+    @Query("""
+            select distinct p.parcelId from Mission m join m.parcels p
+            where m.tenantId = :tenantId
+              and m.type = org.saas.logisphere.dispatch.dto.MissionType.PICKUP
+              and m.status in (org.saas.logisphere.dispatch.dto.MissionStatus.PLANNED,
+                               org.saas.logisphere.dispatch.dto.MissionStatus.ASSIGNED,
+                               org.saas.logisphere.dispatch.dto.MissionStatus.IN_PROGRESS)
+            """)
+    List<UUID> activePickupParcelIds(@Param("tenantId") UUID tenantId);
+
+    @EntityGraph(attributePaths = "assignments")
+    @Query("""
+            select distinct m from Mission m
+            where m.tenantId = :tenantId and (:agencyId is null or m.agencyId = :agencyId)
+              and (m.transportLegId in :legIds or exists (select x.id from Mission x join x.parcels p
+                  where x.id = m.id and p.parcelId in :parcelIds))
+            order by m.scheduledDate, m.createdAt, m.id
+            """)
+    List<Mission> findShipmentMissions(@Param("tenantId") UUID tenantId, @Param("agencyId") UUID agencyId,
+            @Param("parcelIds") List<UUID> parcelIds, @Param("legIds") List<UUID> legIds);
+
+    @Query("""
+            select count(m) from Mission m join m.parcels p
+            where m.tenantId = :tenantId and p.parcelId = :parcelId
+              and m.type = org.saas.logisphere.dispatch.dto.MissionType.DELIVERY
+              and m.status in (org.saas.logisphere.dispatch.dto.MissionStatus.PLANNED,
+                               org.saas.logisphere.dispatch.dto.MissionStatus.ASSIGNED,
+                               org.saas.logisphere.dispatch.dto.MissionStatus.IN_PROGRESS)
+            """)
+    long activeDeliveryCount(@Param("tenantId") UUID tenantId, @Param("parcelId") UUID parcelId);
+
+    @Query("""
+            select count(m) from Mission m join m.parcels p
+            where m.tenantId = :tenantId and p.parcelId = :parcelId
+              and m.type = org.saas.logisphere.dispatch.dto.MissionType.DELIVERY
+              and m.deliveryDepartedAt is not null
+            """)
+    long executedDeliveryCount(@Param("tenantId") UUID tenantId, @Param("parcelId") UUID parcelId);
+
+    @Query("""
+            select m from Mission m join m.parcels p
+            where m.tenantId = :tenantId and (:agencyId is null or m.agencyId = :agencyId)
+              and m.type = org.saas.logisphere.dispatch.dto.MissionType.DELIVERY
+              and m.status = org.saas.logisphere.dispatch.dto.MissionStatus.FAILED
+              and m.deliveryFailedAt is not null
+              and not exists (select n.id from Mission n join n.parcels np
+                  where n.tenantId = m.tenantId and np.parcelId = p.parcelId
+                    and n.type = org.saas.logisphere.dispatch.dto.MissionType.DELIVERY
+                    and n.deliveryDepartedAt > m.deliveryDepartedAt)
+            order by m.deliveryFailedAt desc, m.id
+            """)
+    Page<Mission> deliveryFailures(@Param("tenantId") UUID tenantId, @Param("agencyId") UUID agencyId, Pageable page);
+
+    @Query("""
+            select count(m) from Mission m join m.parcels p
+            where m.tenantId = :tenantId and p.parcelId = :parcelId
+              and m.type = org.saas.logisphere.dispatch.dto.MissionType.DELIVERY
+              and m.deliveryDepartedAt > :departure
+            """)
+    long laterDeliveryCount(@Param("tenantId") UUID tenantId, @Param("parcelId") UUID parcelId,
+            @Param("departure") java.time.Instant departure);
 
     /** Projection d'un comptage par statut. */
     interface StatusCount {

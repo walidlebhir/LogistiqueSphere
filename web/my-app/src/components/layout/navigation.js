@@ -21,9 +21,10 @@ export const NAVIGATION = [
   {
     section: 'nav.operations',
     items: [
+      { path: 'pickup-planning', label: 'nav.pickupPlanning', icon: Inbox, permission: 'pickupPlanning.read' },
       { path: 'missions', label: 'nav.missions', icon: CalendarDays, permission: 'missions.read' },
       { path: 'dispatch', label: 'nav.dispatch', icon: Shuffle, permission: 'missions.read' },
-      { path: 'tracking', label: 'nav.tracking', icon: Map, soon: true, roles: ['ADMIN', 'DISPATCHER'] },
+      { path: 'tracking', label: 'nav.tracking', icon: Map, permission: 'tracking.read' },
       { path: 'incidents', label: 'nav.incidents', icon: TriangleAlert, permission: 'incidents.read', badge: 'openIncidents' },
       { path: 'fleet', label: 'nav.fleet', icon: Truck, permission: 'fleet.read' },
       { path: 'drivers', label: 'nav.drivers', icon: IdCard, permission: 'drivers.read' },

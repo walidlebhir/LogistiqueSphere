@@ -46,6 +46,12 @@ class DispatchController {
         this.dispatch = dispatch;
     }
 
+    @GetMapping("/delivery-failures")
+    PageResponse<org.saas.logisphere.dispatch.dto.DeliveryFailureView> deliveryFailures(@AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID tenantId, @RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="20") int size) {
+        return dispatch.deliveryFailures(CurrentUser.id(jwt), tenantId, page, size);
+    }
+
     @Operation(summary = "Tableau de bord des opérations",
             description = "Missions du jour par statut, missions à planifier, flotte, chauffeurs, incidents ouverts, alertes documentaires.")
     @GetMapping("/operations/overview")
@@ -100,6 +106,20 @@ class DispatchController {
     MissionView assign(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID tenantId, @PathVariable UUID missionId,
                        @Valid @RequestBody AssignMissionRequest request) {
         return dispatch.assign(CurrentUser.id(jwt), tenantId, missionId, request);
+    }
+
+    @PostMapping("/missions/{missionId}/plan-delivery")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.CREATED)
+    MissionView planDelivery(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID tenantId, @PathVariable UUID missionId,
+            @Valid @RequestBody org.saas.logisphere.dispatch.dto.PlanPickupRequest request) {
+        return dispatch.planDirectDelivery(CurrentUser.id(jwt), tenantId, missionId, request);
+    }
+
+    @PostMapping("/missions/{missionId}/retry-delivery")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.CREATED)
+    MissionView retryDelivery(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID tenantId, @PathVariable UUID missionId,
+            @Valid @RequestBody org.saas.logisphere.dispatch.dto.RetryDeliveryRequest request) {
+        return dispatch.retryDelivery(CurrentUser.id(jwt), tenantId, missionId, request);
     }
 
     @Operation(summary = "Annuler une mission", description = "Motif obligatoire ; impossible une fois démarrée (409). US-DSP-10.")

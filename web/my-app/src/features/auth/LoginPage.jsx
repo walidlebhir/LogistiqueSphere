@@ -44,7 +44,7 @@ export default function LoginPage() {
   })
   const err = useFieldError(formState)
 
-  if (user) return <Navigate to={landingPath(memberships)} replace />
+  if (user) return <Navigate to={location.state?.from ?? landingPath(memberships)} replace />
 
   const onSubmit = async ({ email, password }) => {
     setServerError(null)

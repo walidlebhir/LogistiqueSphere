@@ -19,7 +19,8 @@ export function landingPath(memberships, customer = useAuthStore.getState().cust
   const active = activeMemberships(memberships)
   const pro = isActiveBusinessCustomer(customer)
   if (pro && memberships.length === 0) return PRO_HOME
-  if (!pro && active.length === 1 && active.length === memberships.length) return homePathOf(active[0])
+  if (customer?.type === 'INDIVIDUAL' && memberships.length === 0) return '/marketplace/my-shipments'
+  if (!pro && customer?.type !== 'INDIVIDUAL' && active.length === 1 && active.length === memberships.length) return homePathOf(active[0])
   return '/espaces'
 }
 

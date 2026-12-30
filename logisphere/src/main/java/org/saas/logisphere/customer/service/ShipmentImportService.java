@@ -142,6 +142,7 @@ public class ShipmentImportService {
                 valid.add(details);
             }
         }
+
         Set<String> existing = valid.isEmpty() ? Set.of() : new HashSet<>(requests.findExistingReferences(
                 member.getOrganizationId(), valid.stream().map(ShipmentRequest.Details::orderReference).toList()));
         int created = 0;

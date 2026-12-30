@@ -16,6 +16,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.UpdateTimestamp;
 import org.saas.logisphere.shared.domain.BaseEntity;
+import org.saas.logisphere.shared.domain.ConflictException;
 import org.saas.logisphere.shared.domain.DomainException;
 import org.saas.logisphere.shared.domain.Ids;
 import org.saas.logisphere.shared.domain.LifecycleStatus;
@@ -78,8 +79,51 @@ public class Shipment extends BaseEntity {
     @Column(name = "return_of_shipment_id", updatable = false)
     private UUID returnOfShipmentId;
 
+    @Column(name = "pickup_planning_eligible", nullable = false, updatable = false)
+    private boolean pickupPlanningEligible;
+
+    @Column(name = "max_delivery_attempts", nullable = false, updatable = false)
+    private int maxDeliveryAttempts = 3;
+
+    public void recordDeliveryAttemptLimit(Integer limit) {
+        if (limit != null) {
+            if (limit < 1) throw new DomainException("DELIVERY_ATTEMPT_LIMIT_INVALID", "Limite positive requise");
+            maxDeliveryAttempts = limit;
+        }
+    }
+
+    @Column(name = "agency_id")
+    private UUID agencyId;
+
+    @Column(name = "offer_id", updatable = false)
+    private UUID offerId;
+
+    @Column(name = "offer_name", length = 150, updatable = false)
+    private String offerName;
+
+    @Column(name = "pickup_service_type", length = 20, updatable = false)
+    private String pickupServiceType;
+
+    @Column(name = "origin_city", length = 100, updatable = false)
+    private String originCity;
+
+    @Column(name = "destination_city", length = 100, updatable = false)
+    private String destinationCity;
+
+    @Column(name = "pickup_slot_start", updatable = false)
+    private Instant pickupSlotStart;
+
+    @Column(name = "pickup_slot_end", updatable = false)
+    private Instant pickupSlotEnd;
+
     @Column(name = "estimated_delivery_at")
     private Instant estimatedDeliveryAt;
+
+    @Column(name = "tracking_final_at")
+    private Instant trackingFinalAt;
+
+    @Column(name = "guest_tracking_revoked_at")
+    private Instant guestTrackingRevokedAt;
 
     @Column(name = "delivered_at")
     private Instant deliveredAt;
@@ -142,13 +186,29 @@ public class Shipment extends BaseEntity {
 
     /**
      * Expédition d'une réservation confirmée, au numéro de suivi déjà attribué par la réservation (le client le voit
-     * dès la confirmation, avant la création asynchrone de l'expédition).
+     * dès la confirmation, avec l'expédition créée dans la même transaction).
      */
     public static Shipment createForBooking(UUID bookingId, UUID tenantId, String trackingNumber, UUID originAddressId,
                                             UUID destinationAddressId, boolean international, Money codAmount,
                                             Instant now) {
         return new Shipment(bookingId, tenantId, originAddressId, destinationAddressId, international, codAmount,
                 null, now, trackingNumber);
+    }
+
+    /** Snapshot de collecte au moment de la confirmation, avant la première persistance. */
+    public void recordPickupPlanning(UUID offerId, String offerName, String serviceType, String originCity, String destinationCity,
+                                     Instant slotStart, Instant slotEnd, boolean eligible) {
+        if (version != null || this.offerId != null) {
+            throw new DomainException("Les données de planification sont figées à la création");
+        }
+        this.offerId = offerId;
+        this.offerName = offerName;
+        this.pickupServiceType = "STANDARD".equals(serviceType) || "EXPRESS".equals(serviceType) ? serviceType : null;
+        this.originCity = originCity;
+        this.destinationCity = destinationCity;
+        this.pickupSlotStart = slotStart;
+        this.pickupSlotEnd = slotEnd;
+        this.pickupPlanningEligible = eligible;
     }
 
     /** Expédition inverse (retour expéditeur) liée à l'expédition d'origine. */
@@ -191,17 +251,45 @@ public class Shipment extends BaseEntity {
         changeStatus(ShipmentStatus.READY_FOR_PICKUP, null);
     }
 
+    /** Rattachement initial uniquement, avant la collecte. */
+    public void assignPickupAgency(UUID agencyId) {
+        if (this.agencyId != null || !pickupPlanningEligible || !awaitingPickup(status)
+                || parcels.size() != 1 || !awaitingPickup(parcels.getFirst().getStatus())) {
+            throw new ConflictException("PICKUP_NOT_ASSIGNABLE", "L'expédition n'est plus disponible pour un rattachement initial");
+        }
+        this.agencyId = Objects.requireNonNull(agencyId, "agencyId");
+    }
+
+    private static boolean awaitingPickup(ShipmentStatus status) {
+        return status == ShipmentStatus.CREATED || status == ShipmentStatus.READY_FOR_PICKUP;
+    }
+
     /** Change l'état de l'expédition et de ses colis encore actifs. */
     public void changeStatus(ShipmentStatus target, Instant at) {
-        status = LifecycleStatus.transition(status, target);
+        ShipmentStatus next = LifecycleStatus.transition(status, target);
+        if (next.isFinal() && !status.isFinal()) {
+            trackingFinalAt = Objects.requireNonNull(at, "finalAt");
+            if (next == ShipmentStatus.DELIVERED) deliveredAt = trackingFinalAt;
+        }
+        status = next;
         for (Parcel parcel : parcels) {
             if (!parcel.getStatus().isFinal() && parcel.getStatus().canTransitionTo(target)) {
                 parcel.changeStatus(target);
             }
         }
-        if (target == ShipmentStatus.DELIVERED) {
-            deliveredAt = Objects.requireNonNull(at, "deliveredAt");
-        }
+    }
+
+    public Instant guestTrackingExpiresAt() {
+        return trackingFinalAt == null ? null : trackingFinalAt.plus(30, java.time.temporal.ChronoUnit.DAYS);
+    }
+
+    public boolean guestTrackingActiveAt(Instant now) {
+        return guestTrackingRevokedAt == null && (!status.isFinal()
+                || (trackingFinalAt != null && now.isBefore(guestTrackingExpiresAt())));
+    }
+
+    public void revokeGuestTracking(Instant now) {
+        if (guestTrackingRevokedAt == null) guestTrackingRevokedAt = Objects.requireNonNull(now);
     }
 
     public void changeParcelStatus(UUID parcelId, ShipmentStatus target) {

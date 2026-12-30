@@ -14,11 +14,11 @@ record BookingSnapshot(String orderReference, String carrierName, String offerNa
                        String destinationCity, String destinationPostalCode, String destinationCountry,
                        String recipientName, BigDecimal weightKg, BigDecimal lengthCm, BigDecimal widthCm,
                        BigDecimal heightCm, String contents, BigDecimal declaredValue, String currency,
-                       boolean insured) {
+                       boolean insured, String transportMode, String scope, String deliveryProofMethod, Integer maxDeliveryAttempts) {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final BookingSnapshot EMPTY = new BookingSnapshot(null, null, null, null, null, null, null, null,
-            null, null, null, null, null, null, null, null, null, null, null, false);
+            null, null, null, null, null, null, null, null, null, null, null, false, null, null, null, null);
 
     String toJson() {
         return JSON.writeValueAsString(this);

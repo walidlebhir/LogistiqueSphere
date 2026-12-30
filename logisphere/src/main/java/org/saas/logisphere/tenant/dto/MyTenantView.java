@@ -4,5 +4,5 @@ import org.saas.logisphere.tenant.dto.EmployeeRole;
 
 import java.util.UUID;
 
-public record MyTenantView(UUID tenantId, String name, String tenantStatus, EmployeeRole role, String membershipStatus) {
+public record MyTenantView(UUID tenantId, String name, String tenantStatus, EmployeeRole role, String membershipStatus, UUID agencyId) {
 }

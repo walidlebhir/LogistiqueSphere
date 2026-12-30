@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
 import { FormError } from '@/components/ui/FormError'
 import { useAssignMission } from './api'
+import { useTenant } from '@/lib/useTenant'
 
 /**
  * Affecter (ou réaffecter) une mission à un chauffeur et un véhicule (POST /missions/{id}/assign).
@@ -25,8 +26,13 @@ export function AssignModal({ mission, drivers, vehicles, tenantId, onClose }) {
 function AssignForm({ mission, drivers, vehicles, tenantId, onClose }) {
   const { t } = useTranslation()
   const assign = useAssignMission(tenantId, onClose)
-  const candidates = drivers.filter((d) => d.licenseValid && d.employeeStatus !== 'DISABLED')
-  const usable = vehicles.filter((v) => v.assignable || v.id === mission.assignment?.vehicleId)
+  const { membership } = useTenant()
+  const linked = ['PICKUP', 'DELIVERY'].includes(mission.type) && mission.parcelCount > 0 && !!mission.transportLegId
+  const scope = membership?.role === 'DISPATCHER' ? membership.agencyId : null
+  const candidates = drivers.filter((d) => linked
+    ? d.employeeStatus === 'ACTIVE' && d.availability === 'AVAILABLE' && d.licenseExpiry >= mission.scheduledDate
+      && (!scope || d.agencyId === scope)
+    : d.licenseValid && d.employeeStatus !== 'DISABLED')
 
   const [driverId, setDriverId] = useState(
     () => mission.assignment?.driverId ?? (candidates.find((d) => d.availability === 'AVAILABLE') ?? candidates[0])?.id ?? '',
@@ -34,13 +40,21 @@ function AssignForm({ mission, drivers, vehicles, tenantId, onClose }) {
   const [vehicleId, setVehicleId] = useState(() => mission.assignment?.vehicleId ?? '')
   const [direct, setDirect] = useState(false)
   const driver = candidates.find((d) => d.id === driverId)
+  const usable = vehicles.filter((v) => linked
+    ? !v.archivedAt && (!scope || v.agencyId === scope)
+      && (v.status === 'AVAILABLE' || (v.status === 'IN_USE' && v.id === driver?.currentVehicleId))
+      && (!v.insuranceExpiry || v.insuranceExpiry >= mission.scheduledDate)
+      && (!v.inspectionExpiry || v.inspectionExpiry >= mission.scheduledDate)
+    : v.assignable || v.id === mission.assignment?.vehicleId)
+  const selectedVehicle = vehicleId || driver?.currentVehicleId
+  const validVehicle = !linked || usable.some((v) => v.id === selectedVehicle)
 
   return (
     <form
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault()
-        assign.mutate({ mission, driver, vehicleId, directAcceptance: direct })
+        assign.mutate({ mission, driver, vehicleId: linked ? selectedVehicle : vehicleId, directAcceptance: !linked && direct })
       }}
     >
       {mission.assignment && (
@@ -49,7 +63,7 @@ function AssignForm({ mission, drivers, vehicles, tenantId, onClose }) {
         </p>
       )}
       <Field label={t('dispatch.driver')}>
-        <select className="input" value={driverId} onChange={(e) => setDriverId(e.target.value)} required>
+        <select className="input" value={driverId} onChange={(e) => { setDriverId(e.target.value); if (linked) setVehicleId('') }} required>
           <option value="" disabled>{t('dispatch.chooseDriver')}</option>
           {candidates.map((d) => (
             <option key={d.id} value={d.id}>
@@ -66,15 +80,15 @@ function AssignForm({ mission, drivers, vehicles, tenantId, onClose }) {
           ))}
         </select>
       </Field>
-      <label className="flex items-start gap-2 text-sm">
+      {linked ? <p className="text-sm text-slate-600">{t('dispatch.pickupAcceptanceRequired')}</p> : <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-0.5 size-4 accent-brand" checked={direct} onChange={(e) => setDirect(e.target.checked)} />
         <span>{t('dispatch.directAcceptance')}<span className="block text-xs text-slate-500">{t('dispatch.directAcceptanceHint')}</span></span>
-      </label>
+      </label>}
       <p className="flex gap-2 text-xs text-slate-500"><Info className="size-4 shrink-0" aria-hidden />{t('dispatch.assignHelp')}</p>
       <FormError error={assign.error} />
       <div className="-mx-6 -mb-5 flex justify-end gap-2 border-t border-line px-6 py-4">
         <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
-        <Button type="submit" loading={assign.isPending} disabled={!driver}>{t('dispatch.assign')}</Button>
+        <Button type="submit" loading={assign.isPending} disabled={!driver || !validVehicle}>{t('dispatch.assign')}</Button>
       </div>
     </form>
   )

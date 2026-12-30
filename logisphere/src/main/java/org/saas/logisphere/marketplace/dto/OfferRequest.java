@@ -34,5 +34,13 @@ public record OfferRequest(
         @Min(0) @Max(90) Integer estimatedDaysMax,
         String acceptanceMode,
         @Min(1) @Max(168) Integer responseSlaHours,
-        Long version) {
+        Long version,
+        @Min(1) Integer maxDeliveryAttempts) {
+    public OfferRequest(String name, String serviceType, String transportMode, String scope, BigDecimal maxWeightKg,
+            BigDecimal maxLengthCm, boolean homePickup, boolean relayDropoff, boolean codAllowed, BigDecimal codMaxAmount,
+            String currency, Integer estimatedDaysMin, Integer estimatedDaysMax, String acceptanceMode,
+            Integer responseSlaHours, Long version) {
+        this(name, serviceType, transportMode, scope, maxWeightKg, maxLengthCm, homePickup, relayDropoff, codAllowed,
+                codMaxAmount, currency, estimatedDaysMin, estimatedDaysMax, acceptanceMode, responseSlaHours, version, null);
+    }
 }

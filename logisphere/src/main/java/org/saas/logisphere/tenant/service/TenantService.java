@@ -129,6 +129,13 @@ public class TenantService {
                 .collect(Collectors.toUnmodifiableSet());
     }
 
+    /** Only company names, for bookings whose ownership the caller has already verified. */
+    @Transactional(readOnly = true)
+    public Map<UUID, String> namesForAuthorizedBookings(java.util.Collection<UUID> tenantIds) {
+        if (tenantIds.isEmpty()) return Map.of();
+        return tenants.findAllByIdIn(tenantIds).stream().collect(Collectors.toMap(Tenant::getId, Tenant::getName));
+    }
+
     // ---------------------------------------------------------------- Application Business
 
     @Transactional(readOnly = true)
@@ -142,7 +149,7 @@ public class TenantService {
                 .filter(e -> byId.containsKey(e.getTenantId()))
                 .map(e -> {
                     Tenant t = byId.get(e.getTenantId());
-                    return new MyTenantView(t.getId(), t.getName(), t.getStatus().name(), e.getRole(), e.getStatus().name());
+                    return new MyTenantView(t.getId(), t.getName(), t.getStatus().name(), e.getRole(), e.getStatus().name(), e.getAgencyId());
                 })
                 .toList();
     }

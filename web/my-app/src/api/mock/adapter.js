@@ -3,6 +3,7 @@ import { createDb, isoDate, PASSWORD, TENANT_ID, today } from './db'
 import { b2bRoutes } from './b2bRoutes'
 import { catalogRoutes } from './catalogRoutes'
 import { bookingRoutes } from './bookingRoutes'
+import { carrierNameOf } from './market'
 
 /**
  * Adaptateur axios qui simule le backend Spring (mêmes chemins, mêmes DTO, mêmes codes d'erreur
@@ -11,6 +12,16 @@ import { bookingRoutes } from './bookingRoutes'
  * (409 STALE_VERSION), quotas (403 QUOTA_EXCEEDED), validation (400 VALIDATION_ERROR) et règles métier (422).
  */
 const db = createDb()
+const pickupNotifications = []
+const pickupProofs = new Map()
+const pickupConfirmations = new Map()
+const pickupFailures = new Map()
+const deliveryLoads = new Map()
+const deliveryCommands = new Map()
+const deliveryNotices = new Map()
+const deliveryFailureDetails = new Map()
+const operationalFacts = []
+const publicTrackingHits = []
 const LATENCY_MS = 300
 const ACCESS_TTL_MS = 15 * 60 * 1000
 
@@ -167,6 +178,48 @@ const routes = [
   // Offres, grilles tarifaires, devis et réservations (modules marketplace, pricing, booking) : voir bookingRoutes.js.
   // Après catalogRoutes, qui crée les données partagées de la marketplace (market.js).
   ...bookingRoutes({ db, fail, notFound, businessRule, requireFields, page, audit, nowIso }),
+  ['get', '/api/v1/public/tracking', ({ query }) => {
+    limitPublicTracking()
+    const raw = String(query.trackingNumber ?? '')
+    const number = raw.trim().toUpperCase()
+    if (raw.length > 64 || !/^LS[0-9]{12}$/.test(number)) fail(400, 'TRACKING_NUMBER_INVALID', 'Numero de suivi invalide')
+    const b = db.market.bookings.find(x => x.shipmentId && x.trackingNumber === number) ?? notFound('Expedition')
+    const lastStage = customerVisibleFacts(b).findLast(e => ['SCAN_PICKUP', 'DELIVERED'].includes(e.type))
+    return { status: b.shipmentStatus ?? 'CREATED', lastCity: lastStage?.city ?? null, estimatedDeliveryAt: b.estimatedDeliveryAt ?? null }
+  }, { public: true }],
+  ['get', '/api/v1/public/tracking/guest', ({ headers }) => {
+    limitPublicTracking()
+    const token = headers?.get?.('X-Guest-Tracking-Token') ?? headers?.['X-Guest-Tracking-Token']
+    const b = /^[A-Za-z0-9_-]{43}$/.test(token ?? '') && db.market.bookings.find(x => x.guestTrackingToken === token)
+    if (!b || !guestLinkView(b).active) fail(404, 'GUEST_TRACKING_UNAVAILABLE', 'Lien de suivi indisponible')
+    const events = customerVisibleFacts(b)
+    const delivered = events.findLast(e => e.type === 'DELIVERED')
+    return { trackingNumber: b.trackingNumber, status: b.shipmentStatus ?? 'CREATED', carrierName: carrierNameOf(db, b.tenantId),
+      estimatedDeliveryAt: b.estimatedDeliveryAt ?? null, events,
+      deliveryProof: delivered && b.shipmentStatus === 'DELIVERED' ? { method: 'SIGNATURE', deliveredAt: delivered.occurredAt } : null }
+  }, { public: true }],
+  ['get', '/api/v1/customers/me/bookings/:bookingId/guest-tracking', ({ userId, params }) => {
+    const b = customerTrackingBookings(userId).find(x => x.id === params.bookingId) ?? notFound('Expedition')
+    b.guestTrackingToken ??= newGuestToken()
+    return guestLinkView(b)
+  }],
+  ['post', '/api/v1/customers/me/bookings/:bookingId/guest-tracking/revoke', ({ userId, params }) => {
+    const b = customerTrackingBookings(userId).find(x => x.id === params.bookingId) ?? notFound('Expedition')
+    b.guestTrackingRevokedAt ??= nowIso()
+    return guestLinkView(b)
+  }],
+  ['get', '/api/v1/customers/me/bookings', ({ userId, query }) => {
+    return page(customerTrackingBookings(userId).sort((a, b) => b.confirmedAt.localeCompare(a.confirmedAt))
+      .map(b => ({ bookingId: b.id, trackingNumber: b.trackingNumber, carrierName: carrierNameOf(db, b.tenantId), confirmedAt: b.confirmedAt })), query)
+  }],
+  ['get', '/api/v1/customers/me/bookings/:bookingId/history', ({ userId, params }) => {
+    const b = customerTrackingBookings(userId).find(x => x.id === params.bookingId) ?? notFound('Expedition')
+    const events = customerVisibleFacts(b)
+    const delivered = events.findLast(e => e.type === 'DELIVERED')
+    return { trackingNumber: b.trackingNumber, status: b.shipmentStatus ?? 'CREATED', carrierName: carrierNameOf(db, b.tenantId),
+      estimatedDeliveryAt: b.estimatedDeliveryAt ?? null, parcels: [{ barcode: `${b.trackingNumber}-1`, status: b.shipmentStatus ?? 'CREATED' }],
+      events, deliveryProof: delivered && b.shipmentStatus === 'DELIVERED' ? { method: 'SIGNATURE', deliveredAt: delivered.occurredAt } : null }
+  }],
   // ----- Authentification --------------------------------------------------------
   ['post', '/api/v1/auth/login', ({ body }) => {
     const user = db.users.find((u) => u.email === String(body.email ?? '').toLowerCase())
@@ -215,7 +268,7 @@ const routes = [
   // ----- Tenant -----------------------------------------------------------------------
   ['get', '/api/v1/tenants/mine', ({ userId }) =>
     db.employees.filter((e) => e.userId === userId && e.status !== 'DISABLED').map((e) => ({
-      tenantId: TENANT_ID, name: db.tenant.name, tenantStatus: db.tenant.status, role: e.role, membershipStatus: e.status,
+      tenantId: TENANT_ID, name: db.tenant.name, tenantStatus: db.tenant.status, role: e.role, membershipStatus: e.status, agencyId: e.agencyId ?? null,
     }))],
   ['get', T, () => db.tenant, { roles: [] }],
   ['put', `${T}/settings`, ({ body, userId }) => {
@@ -486,28 +539,136 @@ const routes = [
     audit(userId, 'MISSION_RESCHEDULED', 'MISSION', m.id)
     return m
   }, { roles: ['DISPATCHER'] }],
+  ['get', `${T}/shipments`, ({ me, query }) => {
+    const matching = operationsBookings(me).filter(b => b.trackingNumber.toLowerCase().includes(String(query.tracking ?? '').trim().toLowerCase()))
+      .sort((a, b) => b.confirmedAt.localeCompare(a.confirmedAt) || a.shipmentId.localeCompare(b.shipmentId)).map(operationsSummary)
+    return page(matching, { page: Math.max(0, Number(query.page ?? 0)), size: Math.max(1, Math.min(100, Number(query.size ?? 20))) })
+  }, { roles: ['DISPATCHER'] }],
+  ['get', `${T}/shipments/:shipmentId/history`, ({ me, params }) => {
+    const booking = operationsBookings(me).find(b => b.shipmentId === params.shipmentId)
+    if (!booking) notFound('Expedition')
+    return operationalHistory(booking, me)
+  }, { roles: ['DISPATCHER'] }],
+  ['get', `${T}/missions/:missionId/pickup-proofs/:proofId`, ({ me, params }) => dispatcherHistoryProof(me, params, ['RECOVERY_PHOTO', 'RECOVERY_SIGNATURE', 'DAMAGE_PHOTO']), { roles: ['DISPATCHER'] }],
+  ['get', `${T}/missions/:missionId/delivery-signatures/:proofId`, ({ me, params }) => dispatcherHistoryProof(me, params, ['DELIVERY_SIGNATURE']), { roles: ['DISPATCHER'] }],
+  ['get', `${T}/delivery-failures`, ({ me, query }) => page(deliveryFailureQueue(me), query), { roles: ['DISPATCHER'] }],
+  ['post', `${T}/missions/:missionId/retry-delivery`, ({ params, body, me, userId }) => retryDelivery(params.missionId, body, me, userId), { roles: ['DISPATCHER'], status: 201 }],
+  ['get', `${T}/missions/:missionId/delivery-failure-photos/:proofId`, ({ params, me }) => {
+    const m = scopedMission(params.missionId, me)
+    const proof = pickupProofs.get(params.proofId)
+    if (!proof || proof.missionId !== m.id || proof.kind !== 'DELIVERY_FAILURE_PHOTO' || deliveryFailureDetails.get(m.id)?.photoId !== proof.id) notFound('Photo')
+    return proof.file
+  }, { roles: ['DISPATCHER'] }],
+  ['post', `${T}/missions/:missionId/plan-delivery`, ({ params, body, me, userId }) => planDelivery(params.missionId, body, me, userId), { roles: ['DISPATCHER'], status: 201 }],
   ['post', `${T}/missions/:missionId/assign`, ({ params, body, me, userId }) => assign(params.missionId, body, me, userId), { roles: ['DISPATCHER'] }],
-  ['post', `${T}/missions/:missionId/cancel`, ({ params, body, userId }) => {
-    const m = findOr404(db.missions, params.missionId, 'Mission')
+  ['post', `${T}/missions/:missionId/cancel`, ({ params, body, me, userId }) => {
+    const m = scopedMission(params.missionId, me)
+    requireFields(body, ['reason'])
+    if (linkedPickup(m)) {
+      if (m.status === 'CANCELLED') {
+        if (m.cancelReason === body.reason.trim()) return m
+        fail(409, 'PICKUP_CANCEL_CONFLICT', 'Collecte deja annulee')
+      }
+      pickupBooking(m)
+    }
     if (!body.reason?.trim()) businessRule('REASON_REQUIRED', 'Le motif d’annulation est obligatoire')
     transition(m, ['PLANNED', 'ASSIGNED'], 'CANCELLED')
     if (m.assignment) {
+      if (linkedPickup(m)) notifyPickup(m, m.assignment, 'PICKUP_CANCELLED')
       m.history.push({ ...m.assignment, status: 'REVOKED' })
       m.assignment = null
     }
-    m.cancelReason = body.reason
+    m.cancelReason = body.reason.trim()
     audit(userId, 'MISSION_CANCELLED', 'MISSION', m.id, body.reason)
     return m
   }, { roles: ['DISPATCHER'] }],
 
   // ----- Missions du chauffeur ------------------------------------------------------------
+  ['get', `${T}/dispatch-notifications`, ({ me }) => pickupNotifications
+    .filter((n) => n.recipientEmployeeId === me.id)
+    .slice(0, 50).map(({ recipientEmployeeId: _recipient, assignmentId: _assignment, ...n }) => n), { roles: ['DISPATCHER'] }],
+  ['get', `${T}/my-missions/:missionId/pickup-contact`, ({ me, params }) => {
+    const m = findOr404(db.missions, params.missionId, 'Mission')
+    if (m.assignment?.driverId !== myDriver(me).id || m.status !== 'IN_PROGRESS' || !linkedPickup(m)) notFound('Contact')
+    const b = pickupBooking(m)
+    const org = db.b2b.organizations.find((o) => o.id === b.organizationId)
+    if (!org?.billingAddress) notFound('Contact')
+    const { contactName, contactPhone, line1, line2, city, postalCode, countryCode } = org.billingAddress
+    return { contactName, contactPhone, line1, line2, city, postalCode, countryCode }
+  }, { roles: ['DRIVER'], exact: true }],
+  ['get', `${T}/my-mission-notifications`, ({ me }) => pickupNotifications
+    .filter((n) => n.recipientEmployeeId === me.id)
+    .slice(0, 50).map(({ recipientEmployeeId: _recipient, assignmentId: _assignment, ...n }) => n), { roles: ['DRIVER'], exact: true }],
   ['get', `${T}/my-missions`, ({ me, query }) => {
     const d = myDriver(me)
     const from = query.from || today()
     const to = query.to || from
     return db.missions.filter((m) => m.assignment?.driverId === d.id && m.scheduledDate >= from && m.scheduledDate <= to)
   }, { roles: ['DRIVER'], exact: true }],
-  ['post', `${T}/my-missions/:missionId/:action`, ({ me, params, body, userId }) => driverAction(me, params.missionId, params.action, body, userId), { roles: ['DRIVER'], exact: true }],
+  ['post', `${T}/my-missions/:missionId/pickup-scan`, ({ me, params, body }) => {
+    const { m } = activePickup(me, params.missionId)
+    const b = verifyPickup(m, body)
+    return { matched: true, parcelId: b.parcelId, condition: body.condition, damagePhotoRequired: body.condition === 'DAMAGED' }
+  }, { roles: ['DRIVER'], exact: true }],
+  ['post', `${T}/my-missions/:missionId/pickup-proofs`, ({ me, params, body }) => {
+    const { m } = activePickup(me, params.missionId)
+    const kind = body.get?.('kind'), file = body.get?.('file')
+    if (!['RECOVERY_PHOTO', 'RECOVERY_SIGNATURE', 'DAMAGE_PHOTO'].includes(kind) ||
+      !file || !['image/png', 'image/jpeg'].includes(file.type) || !file.size || file.size > 5 * 1024 * 1024)
+      businessRule('INVALID_PICKUP_PROOF', 'Image JPEG ou PNG valide requise')
+    if ([...pickupProofs.values()].filter(p => p.assignmentId === m.assignment.id).length >= 10)
+      businessRule('PICKUP_PROOF_LIMIT', 'Limite de preuves atteinte')
+    const proof = { id: crypto.randomUUID(), missionId: m.id, assignmentId: m.assignment.id, owner: me.id, kind, file }
+    pickupProofs.set(proof.id, proof)
+    return { id: proof.id, kind, contentType: file.type, sizeBytes: file.size }
+  }, { roles: ['DRIVER'], exact: true, status: 201 }],
+  ['post', `${T}/my-missions/:missionId/confirm-pickup`, ({ me, params, body, headers, userId }) =>
+    confirmPickup(me, params.missionId, body, headers, userId), { roles: ['DRIVER'], exact: true }],
+  ['post', `${T}/my-missions/:missionId/scan-load`, ({ me, params, body, headers, userId }) =>
+    scanLoad(me, params.missionId, body, headers, userId), { roles: ['DRIVER'], exact: true }],
+  ['post', `${T}/my-missions/:missionId/depart-delivery`, ({ me, params, body, headers, userId }) =>
+    deliveryCommand(me, params.missionId, body, headers, userId, false), { roles: ['DRIVER'], exact: true }],
+  ['post', `${T}/my-missions/:missionId/confirm-delivery`, ({ me, params, body, headers, userId }) =>
+    deliveryCommand(me, params.missionId, body, headers, userId, true), { roles: ['DRIVER'], exact: true }],
+  ['post', `${T}/my-missions/:missionId/fail-delivery`, ({ me, params, body, headers, userId }) =>
+    failDeliveryCommand(me, params.missionId, body, headers, userId), { roles: ['DRIVER'], exact: true }],
+  ['post', `${T}/my-missions/:missionId/delivery-failure-photos`, ({ me, params, body }) => {
+    const { m } = deliveryScope(me, params.missionId)
+    if (!m.deliveryDepartedAt) fail(409, 'DELIVERY_NOT_DEPARTED', 'Depart obligatoire')
+    const file = body.get?.('file')
+    if (!file || !['image/png', 'image/jpeg'].includes(file.type) || !file.size || file.size > 5 * 1024 * 1024)
+      businessRule('INVALID_DELIVERY_FAILURE_PHOTO', 'Photo invalide')
+    if ([...pickupProofs.values()].filter(p => p.assignmentId === m.assignment.id).length >= 10)
+      businessRule('DELIVERY_PROOF_LIMIT', 'Limite de preuves atteinte')
+    const proof = { id: crypto.randomUUID(), missionId: m.id, assignmentId: m.assignment.id, owner: me.id, kind: 'DELIVERY_FAILURE_PHOTO', file }
+    pickupProofs.set(proof.id, proof)
+    return { id: proof.id, kind: proof.kind, contentType: file.type, sizeBytes: file.size }
+  }, { roles: ['DRIVER'], exact: true, status: 201 }],
+  ['get', `${T}/my-missions/:missionId/delivery-failure-photos/:proofId`, ({ me, params }) => {
+    const { m } = deliveryScope(me, params.missionId, true)
+    const proof = pickupProofs.get(params.proofId)
+    if (!proof || proof.kind !== 'DELIVERY_FAILURE_PHOTO' || proof.missionId !== m.id || proof.owner !== me.id || proof.assignmentId !== m.assignment.id) notFound('Photo')
+    return proof.file
+  }, { roles: ['DRIVER'], exact: true }],
+  ['post', `${T}/my-missions/:missionId/delivery-signatures`, ({ me, params, body }) => {
+    const { m } = deliveryScope(me, params.missionId)
+    if (!m.deliveryDepartedAt) fail(409, 'DELIVERY_NOT_DEPARTED', 'Depart obligatoire')
+    const file = body.get?.('file')
+    if (!file || !['image/png', 'image/jpeg'].includes(file.type) || !file.size || file.size > 5 * 1024 * 1024)
+      businessRule('INVALID_DELIVERY_SIGNATURE', 'Image valide requise')
+    if ([...pickupProofs.values()].filter(p => p.assignmentId === m.assignment.id).length >= 10)
+      businessRule('DELIVERY_PROOF_LIMIT', 'Limite de preuves atteinte')
+    const proof = { id: crypto.randomUUID(), missionId: m.id, assignmentId: m.assignment.id, owner: me.id, kind: 'DELIVERY_SIGNATURE', file }
+    pickupProofs.set(proof.id, proof)
+    return { id: proof.id, kind: proof.kind, contentType: file.type, sizeBytes: file.size }
+  }, { roles: ['DRIVER'], exact: true, status: 201 }],
+  ['get', `${T}/my-missions/:missionId/delivery-signatures/:proofId`, ({ me, params }) => {
+    const { m } = deliveryScope(me, params.missionId, true)
+    const proof = pickupProofs.get(params.proofId)
+    if (!proof || proof.kind !== 'DELIVERY_SIGNATURE' || proof.missionId !== m.id || proof.assignmentId !== m.assignment.id || proof.owner !== me.id) notFound('Signature')
+    return proof.file
+  }, { roles: ['DRIVER'], exact: true }],
+  ['post', `${T}/my-missions/:missionId/:action`, ({ me, params, body, userId, headers }) => driverAction(me, params.missionId, params.action, body, userId, headers), { roles: ['DRIVER'], exact: true }],
 
   // ----- Incidents ------------------------------------------------------------------------
   ['get', `${T}/incidents`, ({ query, me }) => {
@@ -602,23 +763,227 @@ function myDriver(me) {
 }
 
 /** US-DSP-04 : contrôles bloquants de l'affectation, dans l'ordre du DispatchService. */
+function linkedPickup(m) {
+  return m.type === 'PICKUP' && m.parcelCount > 0 && !!m.transportLegId
+}
+
+function scopedMission(id, me) {
+  const m = findOr404(db.missions, id, 'Mission')
+  if (me.role === 'DISPATCHER' && me.agencyId && m.agencyId !== me.agencyId) notFound('Mission')
+  return m
+}
+
+function pickupBooking(m) {
+  const b = db.market.bookings.find((b) => (m.parcelIds ?? []).includes(b.parcelId) && b.transportLegId === m.transportLegId)
+  if (!b || !['CREATED', 'READY_FOR_PICKUP'].includes(b.shipmentStatus ?? 'CREATED')) {
+    fail(409, 'PICKUP_NOT_AVAILABLE', 'Collecte indisponible')
+  }
+  return b
+}
+
+function notifyDispatcher(m, assignment, templateCode) {
+  if (!assignment.assignedByEmployeeId || pickupNotifications.some((n) => n.assignmentId === assignment.id && n.templateCode === templateCode)) return
+  pickupNotifications.unshift({ id: crypto.randomUUID(), recipientEmployeeId: assignment.assignedByEmployeeId,
+    assignmentId: assignment.id, missionId: m.id, templateCode, createdAt: nowIso(), ...(['PICKUP_FAILED', 'DELIVERY_FAILED'].includes(templateCode) ? { failureReason: m.failureReason } : {}) })
+}
+
+function notifyPickup(m, assignment, templateCode) {
+  const d = db.drivers.find((d) => d.id === assignment.driverId)
+  if (!d || pickupNotifications.some((n) => n.assignmentId === assignment.id && n.templateCode === templateCode)) return
+  pickupNotifications.unshift({ id: crypto.randomUUID(), recipientEmployeeId: d.employeeId,
+    assignmentId: assignment.id, missionId: m.id, templateCode, createdAt: nowIso(), ...(templateCode === 'PICKUP_FAILED' ? { failureReason: m.failureReason } : {}) })
+}
+
+function linkedDelivery(m) {
+  return m.type === 'DELIVERY' && m.parcelCount > 0 && !!m.transportLegId
+}
+
+function operationsBookings(me) {
+  return db.market.bookings.filter(b => b.tenantId === db.profile.tenantId && b.status === 'CONFIRMED' && b.trackingNumber &&
+    (me.role !== 'DISPATCHER' || !me.agencyId || b.agencyId === me.agencyId))
+}
+
+function customerTrackingBookings(userId) {
+  const c = db.b2b.customers.find(x => x.userId === userId) ?? notFound('Client')
+  if (c.membershipStatus !== 'ACTIVE') fail(403, 'MEMBERSHIP_REVOKED', 'Accès révoqué')
+  return db.market.bookings.filter(b => b.organizationId === c.organizationId && b.status === 'CONFIRMED' && b.shipmentId && b.trackingNumber)
+}
+
+function limitPublicTracking() {
+  const now = Date.now()
+  while (publicTrackingHits.length && publicTrackingHits[0] <= now - 60_000) publicTrackingHits.shift()
+  if (publicTrackingHits.length >= 20) fail(429, 'TRACKING_RATE_LIMITED', 'Trop de recherches', { retryAfter: Math.ceil((publicTrackingHits[0] + 60_000 - now) / 1000) })
+  publicTrackingHits.push(now)
+}
+
+function newGuestToken() {
+  return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+}
+
+function guestLinkView(b) {
+  const revoked = Boolean(b.guestTrackingRevokedAt)
+  const terminal = ['DELIVERED', 'RETURNED', 'LOST', 'CANCELLED'].includes(b.shipmentStatus)
+  const finalAt = customerVisibleFacts(b).findLast(e => e.type === 'DELIVERED')?.occurredAt ?? b.guestTrackingFinalAt
+  const expiresAt = terminal && finalAt ? new Date(Date.parse(finalAt) + 30 * 86_400_000).toISOString() : null
+  const active = !revoked && Boolean(b.trackingNumber) && (!terminal || (!!expiresAt && Date.now() < Date.parse(expiresAt)))
+  return { revoked, active, expiresAt, url: active ? `/marketplace/guest-tracking#token=${b.guestTrackingToken}` : null }
+}
+
+function customerVisibleFacts(b) {
+  const types = new Set(['SCAN_PICKUP', 'SCAN_LOAD', 'SCAN_UNLOAD', 'HANDOVER', 'OUT_FOR_DELIVERY', 'DELIVERED', 'FAILED', 'CUSTOMS', 'EXCEPTION'])
+  return operationalFacts.filter(f => f.shipmentId === b.shipmentId && types.has(f.event.type))
+    .map(f => f.event).sort((a, z) => a.occurredAt.localeCompare(z.occurredAt) || a.receivedAt.localeCompare(z.receivedAt) || a.id.localeCompare(z.id))
+    .map(e => ({ type: e.type, occurredAt: e.occurredAt, city: (e.type === 'SCAN_PICKUP' ? b.originCity : e.type === 'DELIVERED' ? b.destinationCity : null) || null }))
+}
+
+function operationsSummary(b) {
+  return { id: b.shipmentId, trackingNumber: b.trackingNumber, status: b.shipmentStatus ?? 'CREATED', agencyId: b.agencyId ?? null,
+    originCity: b.originCity ?? null, destinationCity: b.destinationCity ?? null, parcelCount: 1,
+    createdAt: b.confirmedAt, updatedAt: b.shipmentUpdatedAt ?? b.confirmedAt }
+}
+
+function dispatcherHistoryProof(me, params, kinds) {
+  const m = scopedMission(params.missionId, me)
+  const proof = pickupProofs.get(params.proofId)
+  if (!proof || proof.missionId !== m.id || !kinds.includes(proof.kind)) notFound('Preuve')
+  return proof.file
+}
+
+function recordOperationalFact(m, b, me, type, result, { condition = null, reason = null, comment = null, proofIds = [] } = {}) {
+  const actor = db.employees.find(e => e.id === me.id)
+  const proofs = proofIds.filter(Boolean).map(id => {
+    const proof = pickupProofs.get(id)
+    return { id, kind: proof.kind, contentType: proof.file.type, sizeBytes: proof.file.size }
+  })
+  operationalFacts.push({ shipmentId: b.shipmentId, event: {
+    id: result.trackingEventId, type, source: 'DRIVER_APP', occurredAt: result.occurredAt, receivedAt: result.receivedAt,
+    missionId: m.id, parcelId: b.parcelId, transportLegId: m.transportLegId, actorEmployeeId: me.id,
+    actorName: actor ? `${actor.firstName} ${actor.lastName}` : null, condition, reason, comment, proofs,
+  } })
+  b.shipmentUpdatedAt = result.receivedAt
+}
+
+function operationalHistory(b, me) {
+  const missions = db.missions.filter(m => ((m.parcelIds ?? []).includes(b.parcelId) || (b.transportLegId && m.transportLegId === b.transportLegId))
+    && (me.role !== 'DISPATCHER' || !me.agencyId || m.agencyId === me.agencyId))
+    .sort((a, z) => a.scheduledDate.localeCompare(z.scheduledDate) || a.createdAt.localeCompare(z.createdAt) || a.id.localeCompare(z.id))
+    .map(m => ({ ...m, history: [...m.history, ...(m.assignment ? [m.assignment] : [])] }))
+  const visibleIds = new Set(missions.map(m => m.id))
+  const events = operationalFacts.filter(f => f.shipmentId === b.shipmentId &&
+    (!me.agencyId || me.role !== 'DISPATCHER' || !f.event.missionId || visibleIds.has(f.event.missionId)))
+    .map(f => f.event).sort((a, z) => a.occurredAt.localeCompare(z.occurredAt) || a.receivedAt.localeCompare(z.receivedAt) || a.id.localeCompare(z.id))
+  return { shipment: operationsSummary(b), parcels: [{ id: b.parcelId, barcode: b.trackingNumber + '-1', status: b.shipmentStatus ?? 'CREATED' }],
+    segments: b.transportLegId ? [{ id: b.transportLegId, sequence: 1, transportMode: b.transportMode, status: b.legStatus ?? 'PLANNED',
+      plannedDeparture: b.legPlannedDeparture ?? null, plannedArrival: b.legPlannedArrival ?? null,
+      actualDeparture: b.legActualDeparture ?? null, actualArrival: b.legActualArrival ?? null }] : [], missions, events }
+}
+
+function deliveryBooking(m, required = 'PICKED_UP') {
+  const b = db.market.bookings.find(b => (m.parcelIds ?? []).includes(b.parcelId) && b.transportLegId === m.transportLegId)
+  if (!b || b.shipmentStatus !== required) fail(409, 'DELIVERY_NOT_PLANNABLE', 'Colis non collecté')
+  return b
+}
+
+function planDelivery(sourceId, body, me, userId) {
+  const source = scopedMission(sourceId, me)
+  checkVersion(source, body.version)
+  if (!linkedPickup(source) || source.status !== 'COMPLETED' || source.assignment?.status !== 'ACCEPTED')
+    fail(409, 'DELIVERY_NOT_PLANNABLE', 'Collecte non confirmée')
+  const b = deliveryBooking(source)
+  if (db.missions.some(m => linkedDelivery(m) && m.parcelIds.includes(b.parcelId) && ['PLANNED', 'ASSIGNED', 'IN_PROGRESS'].includes(m.status)))
+    fail(409, 'DELIVERY_ALREADY_PLANNED', 'Livraison déjà active')
+  requireFields(body, ['scheduledDate', 'version'])
+  if (body.scheduledDate < source.scheduledDate) businessRule('DELIVERY_DATE_INVALID', 'Date antérieure à la collecte')
+  if (!!body.windowStart !== !!body.windowEnd || (body.windowStart && body.windowStart >= body.windowEnd))
+    businessRule('INVALID_TIME_WINDOW', 'Créneau incompatible')
+  const m = { id: crypto.randomUUID(), type: 'DELIVERY', status: 'PLANNED', label: source.label,
+    agencyId: source.agencyId, scheduledDate: body.scheduledDate, windowStart: body.windowStart ?? null, windowEnd: body.windowEnd ?? null,
+    routeOrder: null, transportLegId: source.transportLegId, parcelCount: 1, parcelIds: [...source.parcelIds],
+    assignment: null, history: [], failureReason: null, cancelReason: null, version: 0, createdAt: nowIso(), updatedAt: nowIso() }
+  db.missions.push(m)
+  try {
+    return assign(m.id, { driverId: source.assignment.driverId, vehicleId: source.assignment.vehicleId, version: m.version }, me, userId)
+  } catch (e) {
+    db.missions.splice(db.missions.indexOf(m), 1)
+    throw e
+  }
+}
+
+function deliveriesFor(source) {
+  return db.missions.filter(m => linkedDelivery(m) && m.transportLegId === source.transportLegId && m.parcelIds.some(id => source.parcelIds.includes(id)))
+}
+
+function deliveryFailureQueue(me) {
+  return db.missions.filter(m => linkedDelivery(m) && m.status === 'FAILED' && deliveryFailureDetails.has(m.id) &&
+    (me.role !== 'DISPATCHER' || !me.agencyId || m.agencyId === me.agencyId)).flatMap(m => {
+    const b = db.market.bookings.find(b => b.parcelId === m.parcelIds[0] && b.shipmentStatus === 'DELIVERY_FAILED')
+    if (!b) return []
+    const attempts = deliveriesFor(m).filter(x => x.deliveryDepartedAt)
+    if (attempts.some(x => x.deliveryDepartedAt > m.deliveryDepartedAt)) return []
+    const activeRetry = deliveriesFor(m).some(x => ['PLANNED', 'ASSIGNED', 'IN_PROGRESS'].includes(x.status))
+    const maxAttempts = b.maxDeliveryAttempts ?? 3
+    const details = deliveryFailureDetails.get(m.id)
+    return [{ missionId: m.id, version: m.version, shipmentId: b.shipmentId, parcelId: b.parcelId, agencyId: m.agencyId,
+      trackingNumber: b.trackingNumber, failedAt: details.failedAt, reason: m.failureReason, comment: details.comment, photoId: details.photoId,
+      attempts: attempts.length, maxAttempts, activeRetry, decisionRequired: attempts.length >= maxAttempts, canRetry: !activeRetry && attempts.length < maxAttempts }]
+  }).sort((a, b) => b.failedAt.localeCompare(a.failedAt))
+}
+
+function retryDelivery(sourceId, body, me, userId) {
+  const source = scopedMission(sourceId, me)
+  checkVersion(source, body.version)
+  if (!linkedDelivery(source) || source.status !== 'FAILED' || !deliveryFailureDetails.has(source.id)) fail(409, 'DELIVERY_RETRY_INVALID', 'Echec confirme requis')
+  const b = deliveryBooking(source, 'DELIVERY_FAILED')
+  const missions = deliveriesFor(source)
+  if (missions.some(m => m.deliveryDepartedAt > source.deliveryDepartedAt)) fail(409, 'DELIVERY_RETRY_STALE', 'Dernier echec requis')
+  if (missions.filter(m => m.deliveryDepartedAt).length >= (b.maxDeliveryAttempts ?? 3)) fail(409, 'DELIVERY_ATTEMPT_LIMIT', 'Plafond atteint')
+  if (missions.some(m => ['PLANNED', 'ASSIGNED', 'IN_PROGRESS'].includes(m.status))) fail(409, 'DELIVERY_ALREADY_PLANNED', 'Livraison active')
+  requireFields(body, ['scheduledDate', 'version', 'driverId', 'vehicleId'])
+  if (body.scheduledDate < source.scheduledDate || body.scheduledDate < today()) businessRule('DELIVERY_DATE_INVALID', 'Date invalide')
+  checkWindow(body)
+  const m = { id: crypto.randomUUID(), type: 'DELIVERY', status: 'PLANNED', label: source.label,
+    agencyId: source.agencyId, scheduledDate: body.scheduledDate, windowStart: body.windowStart ?? null, windowEnd: body.windowEnd ?? null,
+    routeOrder: null, transportLegId: source.transportLegId, parcelCount: 1, parcelIds: [...source.parcelIds],
+    retryOfMissionId: source.id, assignment: null, history: [], failureReason: null, cancelReason: null, version: 0, createdAt: nowIso(), updatedAt: nowIso() }
+  db.missions.push(m)
+  try { return assign(m.id, { driverId: body.driverId, vehicleId: body.vehicleId, version: m.version }, me, userId) }
+  catch (e) { db.missions.splice(db.missions.indexOf(m), 1); throw e }
+}
+
 function assign(missionId, body, me, userId) {
   requireFields(body, ['driverId'])
-  const m = findOr404(db.missions, missionId, 'Mission')
+  const m = scopedMission(missionId, me)
+  const pickup = linkedPickup(m) ? pickupBooking(m) : linkedDelivery(m) ? deliveryBooking(m, m.retryOfMissionId ? 'DELIVERY_FAILED' : 'PICKED_UP') : null
+  const original = linkedDelivery(m) && !m.retryOfMissionId && (m.history[0] ?? m.assignment)
+  if (original && (original.driverId !== body.driverId || original.vehicleId !== body.vehicleId)) businessRule('DELIVERY_RESOURCE_MISMATCH', 'Ressources initiales requises')
+  if (pickup && body.directAcceptance) businessRule('DRIVER_ACCEPTANCE_REQUIRED', 'Le chauffeur doit accepter')
   checkVersion(m, body.version)
   if (!['PLANNED', 'ASSIGNED'].includes(m.status)) businessRule('MISSION_NOT_MODIFIABLE', 'Mission démarrée ou terminée')
   const d = findOr404(db.drivers, body.driverId, 'Chauffeur')
   const vehicleId = body.vehicleId ?? d.currentVehicleId
   if (!vehicleId) businessRule('VEHICLE_REQUIRED', 'Choisissez un véhicule (le chauffeur n’a pas de véhicule habituel)')
   const v = vehicleView(findOr404(db.vehicles, vehicleId, 'Véhicule'))
-  const usedByOther = db.missions.some((x) => x.id !== m.id && x.scheduledDate === m.scheduledDate && x.assignment?.vehicleId === v.id && x.assignment.driverId !== d.id && ['ASSIGNED', 'IN_PROGRESS'].includes(x.status))
-  if (!v.documentsValid || ['MAINTENANCE', 'OUT_OF_SERVICE'].includes(v.status) || v.archivedAt) businessRule('VEHICLE_NOT_ASSIGNABLE', 'Véhicule en maintenance, hors service ou avec un document expiré à cette date')
-  if (!d.licenseExpiry || d.licenseExpiry < m.scheduledDate) businessRule('LICENSE_EXPIRED', 'Permis du chauffeur expiré ou non renseigné à la date de la mission')
-  if (!canDrive(d.licenseCategories, v.type)) businessRule('LICENSE_CATEGORY_MISMATCH', 'Catégorie de permis incompatible avec ce véhicule')
+  if ((v.insuranceExpiry && v.insuranceExpiry < m.scheduledDate) || (v.inspectionExpiry && v.inspectionExpiry < m.scheduledDate)
+    || ['MAINTENANCE', 'OUT_OF_SERVICE'].includes(v.status) || v.archivedAt) businessRule('VEHICLE_NOT_ASSIGNABLE', 'Vehicule indisponible')
+  if (!d.licenseExpiry || d.licenseExpiry < m.scheduledDate) businessRule('LICENSE_EXPIRED', 'Permis invalide')
+  if (!canDrive(d.licenseCategories, v.type)) businessRule('LICENSE_CATEGORY_MISMATCH', 'Categorie incompatible')
+  if (pickup) {
+    const e = db.employees.find((e) => e.id === d.employeeId)
+    if ((me.role === 'DISPATCHER' && me.agencyId && (e?.agencyId !== me.agencyId || v.agencyId !== me.agencyId)) || (m.retryOfMissionId && (e?.agencyId !== m.agencyId || v.agencyId !== m.agencyId))) notFound('Ressource')
+    if (e?.status !== 'ACTIVE' || d.availability !== 'AVAILABLE') businessRule('DRIVER_NOT_AVAILABLE', 'Chauffeur indisponible')
+    if (v.status !== 'AVAILABLE' && !(v.status === 'IN_USE' && v.id === d.currentVehicleId)) businessRule('VEHICLE_NOT_ASSIGNABLE', 'Vehicule indisponible')
+    if ((pickup.fragile && !d.skills?.includes('FRAGILE')) || (pickup.regulated && !d.skills?.includes('ADR'))) businessRule('DRIVER_SKILL_REQUIRED', 'Competence requise')
+    const volume = [pickup.lengthCm, pickup.widthCm, pickup.heightCm].every((n) => n != null)
+      ? pickup.lengthCm * pickup.widthCm * pickup.heightCm / 1_000_000 : 0
+    if (pickup.weightKg > v.maxWeightKg || volume > v.maxVolumeM3) businessRule('VEHICLE_CAPACITY_EXCEEDED', 'Capacite insuffisante')
+  }
   const overlap = (x) =>
-    x.id !== m.id && x.scheduledDate === m.scheduledDate && ['ASSIGNED', 'IN_PROGRESS'].includes(x.status) && x.assignment?.status === 'ACCEPTED' &&
-    (x.assignment.driverId === d.id) && (!m.windowStart || !x.windowStart || (m.windowStart < x.windowEnd && x.windowStart < m.windowEnd))
-  if (usedByOther || db.missions.some(overlap)) fail(409, 'ASSIGNMENT_CONFLICT', 'Le chauffeur ou le véhicule a déjà une affectation sur ce créneau')
+    x.id !== m.id && x.scheduledDate === m.scheduledDate && ['PLANNED', 'ASSIGNED', 'IN_PROGRESS'].includes(x.status)
+    && ['PROPOSED', 'ACCEPTED'].includes(x.assignment?.status)
+    && (x.assignment.driverId === d.id || x.assignment.vehicleId === v.id)
+    && (!m.windowStart || !m.windowEnd || !x.windowStart || !x.windowEnd || (m.windowStart < x.windowEnd && x.windowStart < m.windowEnd))
+  if (db.missions.some(overlap)) fail(409, 'ASSIGNMENT_CONFLICT', 'Conflit de creneau')
+  if (pickup && m.assignment && m.assignment.driverId !== d.id) notifyPickup(m, m.assignment, 'PICKUP_REVOKED')
   if (m.assignment) m.history.push({ ...m.assignment, status: 'REVOKED' })
   m.assignment = {
     id: crypto.randomUUID(), driverId: d.id, driverName: `${d.firstName} ${d.lastName}`, vehicleId: v.id, vehiclePlate: v.plateNumber,
@@ -626,18 +991,197 @@ function assign(missionId, body, me, userId) {
   }
   // Mission ASSIGNED seulement quand l'affectation est acceptée (directement ou par le chauffeur).
   Object.assign(m, { status: body.directAcceptance ? 'ASSIGNED' : 'PLANNED', updatedAt: nowIso(), version: m.version + 1 })
+  if (pickup) notifyPickup(m, m.assignment, linkedDelivery(m) ? 'DELIVERY_PROPOSED' : 'PICKUP_PROPOSED')
   audit(userId, 'DRIVER_ASSIGNED', 'MISSION', m.id, `${d.firstName} ${d.lastName} / ${v.plateNumber}`)
   return m
 }
 
-/** Actions du chauffeur sur ses missions (spec 08). */
-function driverAction(me, missionId, action, body, userId) {
+function activePickup(me, missionId, allowCompleted = false) {
   const d = myDriver(me)
   const m = findOr404(db.missions, missionId, 'Mission')
-  if (m.assignment?.driverId !== d.id) businessRule('NOT_ASSIGNED_TO_DRIVER', 'Cette mission ne vous est pas affectée')
+  if (m.assignment?.driverId !== d.id || !linkedPickup(m)) notFound('Mission')
+  if (allowCompleted && m.status === 'COMPLETED') return { m, d }
+  if (m.assignment.status !== 'ACCEPTED' || m.status !== 'IN_PROGRESS' || d.availability !== 'ON_MISSION')
+    fail(409, 'PICKUP_NOT_ACTIVE', 'Collecte non active')
+  return { m, d }
+}
+
+function verifyPickup(m, body) {
+  const b = pickupBooking(m)
+  if (b.shipmentStatus !== 'READY_FOR_PICKUP') fail(409, 'PICKUP_NOT_READY', 'Colis non prêt')
+  if (body.barcode !== b.trackingNumber + '-1') businessRule('PICKUP_BARCODE_MISMATCH', 'Code colis incorrect')
+  if (!['GOOD', 'DAMAGED'].includes(body.condition)) businessRule('INVALID_CONDITION', 'État du colis requis')
+  return b
+}
+
+function confirmPickup(me, missionId, body, headers, userId) {
+  const { m, d } = activePickup(me, missionId, true)
+  const key = headers?.get?.('Idempotency-Key') ?? Object.entries(headers ?? {}).find(([k]) => k.toLowerCase() === 'idempotency-key')?.[1]
+  if (!key) fail(400, 'VALIDATION_ERROR', 'Clé idempotence requise')
+  const scopedKey = me.id + ':' + key
+  const fingerprint = JSON.stringify([m.id, m.assignment.id, body.barcode, body.condition, body.recoveryProofId, body.damagePhotoId ?? null, body.occurredAt])
+  const previous = pickupConfirmations.get(scopedKey)
+  if (previous) {
+    if (previous.fingerprint !== fingerprint) businessRule('IDEMPOTENCY_CONFLICT', 'Contenu différent')
+    return previous.result
+  }
+  if (m.status !== 'IN_PROGRESS') fail(409, 'PICKUP_NOT_ACTIVE', 'Collecte non active')
+  const b = verifyPickup(m, body)
+  if (!body.recoveryProofId || (body.condition === 'DAMAGED' && !body.damagePhotoId))
+    businessRule('PICKUP_PROOF_REQUIRED', 'Preuve obligatoire')
+  const check = (id, kinds) => {
+    const proof = pickupProofs.get(id)
+    if (!proof || proof.owner !== me.id || proof.missionId !== m.id || proof.assignmentId !== m.assignment.id) notFound('Preuve')
+    if (!kinds.includes(proof.kind)) businessRule('INVALID_PICKUP_PROOF', 'Type de preuve incorrect')
+  }
+  check(body.recoveryProofId, ['RECOVERY_SIGNATURE', 'RECOVERY_PHOTO'])
+  if (body.damagePhotoId) check(body.damagePhotoId, ['DAMAGE_PHOTO'])
+  if (!body.occurredAt || !Number.isFinite(Date.parse(body.occurredAt))) fail(400, 'VALIDATION_ERROR', 'Date requise')
+  Object.assign(b, { shipmentStatus: 'PICKED_UP', shipmentVersion: (b.shipmentVersion ?? 0) + 1 })
+  Object.assign(m, { status: 'COMPLETED', scannedParcelCount: 1, version: m.version + 1 })
+  d.availability = 'AVAILABLE'
+  notifyDispatcher(m, m.assignment, 'PICKUP_COMPLETED')
+  audit(userId, 'MISSION_COMPLETE', 'MISSION', m.id)
+  const result = { trackingEventId: crypto.randomUUID(), missionId: m.id, shipmentId: b.shipmentId, parcelId: b.parcelId,
+    missionStatus: m.status, shipmentStatus: b.shipmentStatus, occurredAt: body.occurredAt, receivedAt: nowIso() }
+  b.legStatus = 'STARTED'; b.legActualDeparture = result.occurredAt
+  recordOperationalFact(m, b, me, 'SCAN_PICKUP', result, { condition: body.condition, proofIds: [body.recoveryProofId, body.damagePhotoId] })
+  pickupConfirmations.set(scopedKey, { fingerprint, result })
+  return result
+}
+
+function scanLoad(me, missionId, body, headers, userId) {
+  const d = myDriver(me)
+  const m = findOr404(db.missions, missionId, 'Mission')
+  if (!linkedDelivery(m) || m.assignment?.driverId !== d.id) notFound('Livraison')
+  if (m.assignment.status !== 'ACCEPTED' || (!['COMPLETED', 'FAILED'].includes(m.status) && (m.status !== 'IN_PROGRESS' || d.availability !== 'ON_MISSION' || d.currentVehicleId !== m.assignment.vehicleId)))
+    fail(409, 'DELIVERY_NOT_IN_PROGRESS', 'Livraison non démarrée')
+  const supplied = headers?.get?.('Idempotency-Key') ?? Object.entries(headers ?? {}).find(([k]) => k.toLowerCase() === 'idempotency-key')?.[1]
+  if (!supplied) fail(400, 'VALIDATION_ERROR', 'Clé idempotence requise')
+  const key = me.id + ':' + supplied
+  const fingerprint = JSON.stringify([m.id, m.assignment.id, body.barcode, body.occurredAt])
+  const prior = deliveryLoads.get(key)
+  if (prior) {
+    if (prior.fingerprint !== fingerprint) businessRule('IDEMPOTENCY_KEY_REUSED', 'Contenu différent')
+    return prior.result
+  }
+  if (m.scannedParcelCount > 0) fail(409, 'DELIVERY_LOAD_ALREADY_RECORDED', 'Chargement déjà enregistré')
+  if (m.status !== 'IN_PROGRESS') fail(409, 'DELIVERY_NOT_IN_PROGRESS', 'Livraison non active')
+  const b = deliveryBooking(m, m.retryOfMissionId ? 'DELIVERY_FAILED' : 'PICKED_UP')
+  if (body.barcode?.trim() !== b.trackingNumber + '-1') businessRule('PICKUP_BARCODE_MISMATCH', 'Code incorrect')
+  if (!body.occurredAt || !Number.isFinite(Date.parse(body.occurredAt))) fail(400, 'VALIDATION_ERROR', 'Date requise')
+  if (!m.retryOfMissionId) b.shipmentStatus = 'IN_TRANSIT'
+  b.shipmentVersion = (b.shipmentVersion ?? 0) + 1
+  m.scannedParcelCount = 1; m.deliveryLoadedAt = body.occurredAt; m.version++; m.updatedAt = nowIso()
+  audit(userId, 'SCAN_LOAD', 'SHIPMENT', b.shipmentId)
+  const result = { trackingEventId: crypto.randomUUID(), missionId: m.id, shipmentId: b.shipmentId, parcelId: b.parcelId,
+    missionStatus: 'IN_PROGRESS', shipmentStatus: b.shipmentStatus, occurredAt: body.occurredAt, receivedAt: nowIso() }
+  recordOperationalFact(m, b, me, 'SCAN_LOAD', result)
+  deliveryLoads.set(key, { fingerprint, result })
+  return result
+}
+
+function deliveryScope(me, missionId, completed = false) {
+  const d = myDriver(me)
+  const m = findOr404(db.missions, missionId, 'Mission')
+  if (!linkedDelivery(m) || m.assignment?.driverId !== d.id) notFound('Livraison')
+  if (m.assignment.status !== 'ACCEPTED' || (!(completed && ['COMPLETED', 'FAILED'].includes(m.status)) &&
+    (m.status !== 'IN_PROGRESS' || d.availability !== 'ON_MISSION' || d.currentVehicleId !== m.assignment.vehicleId)))
+    fail(409, 'DELIVERY_NOT_IN_PROGRESS', 'Livraison non active')
+  return { d, m }
+}
+
+function deliveryCommand(me, missionId, body, headers, userId, completed) {
+  const { d, m } = deliveryScope(me, missionId, true)
+  const supplied = headers?.get?.('Idempotency-Key') ?? Object.entries(headers ?? {}).find(([k]) => k.toLowerCase() === 'idempotency-key')?.[1]
+  if (!supplied || supplied.length > 100) fail(400, 'VALIDATION_ERROR', 'Cle idempotence requise')
+  const type = completed ? 'DELIVERED' : 'OUT_FOR_DELIVERY'
+  const key = me.id + ':' + type + ':' + supplied
+  const fingerprint = JSON.stringify([m.id, m.assignment.id, body])
+  const prior = deliveryCommands.get(key)
+  if (prior) {
+    if (prior.fingerprint !== fingerprint) businessRule('IDEMPOTENCY_KEY_REUSED', 'Contenu different')
+    return prior.result
+  }
+  if (m.status !== 'IN_PROGRESS' || !m.scannedParcelCount || (completed ? !m.deliveryDepartedAt : m.deliveryDepartedAt))
+    fail(409, 'DELIVERY_DEPARTURE_INVALID', 'Depart non autorise ou deja confirme')
+  const b = deliveryBooking(m, completed ? 'OUT_FOR_DELIVERY' : m.retryOfMissionId ? 'DELIVERY_FAILED' : 'IN_TRANSIT')
+  if (!completed && deliveriesFor(m).filter(x => x.deliveryDepartedAt).length >= (b.maxDeliveryAttempts ?? 3)) fail(409, 'DELIVERY_ATTEMPT_LIMIT', 'Plafond atteint')
+  if (Number(b.codAmount ?? 0) !== 0) fail(409, 'DELIVERY_NOT_ELIGIBLE', 'Offre hors parcours direct')
+  const time = Date.parse(body.occurredAt)
+  const lower = Date.parse(completed ? m.deliveryDepartedAt : m.deliveryLoadedAt)
+  if (!Number.isFinite(time) || time < lower || time > Date.now() + 300000) businessRule('DELIVERY_TIME_INVALID', 'Horodatage invalide')
+  if (completed) {
+    if (!body.recipientName?.trim() || !body.signatureId) businessRule('INVALID_DELIVERY_SIGNATURE', 'Nom et signature obligatoires')
+    const proof = pickupProofs.get(body.signatureId)
+    if (!proof || proof.kind !== 'DELIVERY_SIGNATURE' || proof.missionId !== m.id || proof.assignmentId !== m.assignment.id || proof.owner !== me.id) notFound('Signature')
+    if (body.barcode?.trim() !== b.trackingNumber + '-1') businessRule('DELIVERY_BARCODE_MISMATCH', 'Code incorrect')
+    if ((body.latitude == null) !== (body.longitude == null) || Math.abs(body.latitude ?? 0) > 90 || Math.abs(body.longitude ?? 0) > 180)
+      businessRule('DELIVERY_LOCATION_INVALID', 'Coordonnees invalides')
+    // Mock recipient addresses are not geocoded: an explicit justification is required.
+    if (!body.locationJustification?.trim()) businessRule('DELIVERY_LOCATION_JUSTIFICATION_REQUIRED', 'Justification GPS obligatoire')
+    m.status = 'COMPLETED'
+    d.availability = 'AVAILABLE'
+  } else m.deliveryDepartedAt = body.occurredAt
+  b.shipmentStatus = type; b.shipmentVersion = (b.shipmentVersion ?? 0) + 1
+  m.version++; m.updatedAt = nowIso()
+  audit(userId, type, 'SHIPMENT', b.shipmentId)
+  const result = { trackingEventId: crypto.randomUUID(), missionId: m.id, shipmentId: b.shipmentId, parcelId: b.parcelId,
+    missionStatus: m.status, shipmentStatus: type, occurredAt: body.occurredAt, receivedAt: nowIso() }
+  if (completed) {
+    b.legStatus = 'COMPLETED'; b.legActualArrival = result.occurredAt
+  }
+  recordOperationalFact(m, b, me, type, result, { proofIds: completed ? [body.signatureId] : [] })
+  deliveryNotices.set(result.trackingEventId, type)
+  deliveryCommands.set(key, { fingerprint, result })
+  return result
+}
+
+function failDeliveryCommand(me, missionId, body, headers, userId) {
+  const { d, m } = deliveryScope(me, missionId, true)
+  const supplied = headers?.get?.('Idempotency-Key') ?? Object.entries(headers ?? {}).find(([k]) => k.toLowerCase() === 'idempotency-key')?.[1]
+  if (!supplied || supplied.length > 100) fail(400, 'VALIDATION_ERROR', 'Cle idempotence requise')
+  const key = me.id + ':FAILED:' + supplied
+  const fingerprint = JSON.stringify([m.id, m.assignment.id, body])
+  const prior = deliveryCommands.get(key)
+  if (prior) {
+    if (prior.fingerprint !== fingerprint) businessRule('IDEMPOTENCY_KEY_REUSED', 'Contenu different')
+    return prior.result
+  }
+  if (m.status !== 'IN_PROGRESS' || !m.deliveryDepartedAt) fail(409, 'DELIVERY_NOT_DEPARTED', 'Depart obligatoire')
+  if (!['ABSENT', 'WRONG_ADDRESS', 'REFUSED', 'ACCESS_DENIED', 'DAMAGED', 'OTHER'].includes(body.reason)) fail(400, 'VALIDATION_ERROR', 'Motif invalide')
+  if (['ABSENT', 'DAMAGED'].includes(body.reason) && !body.photoId) businessRule('DELIVERY_FAILURE_PHOTO_REQUIRED', 'Photo obligatoire')
+  if (body.reason === 'OTHER' && !body.comment?.trim()) businessRule('DELIVERY_FAILURE_COMMENT_REQUIRED', 'Commentaire obligatoire')
+  if (body.comment?.length > 500) fail(400, 'VALIDATION_ERROR', 'Commentaire trop long')
+  if (body.photoId) {
+    const proof = pickupProofs.get(body.photoId)
+    if (!proof || proof.kind !== 'DELIVERY_FAILURE_PHOTO' || proof.missionId !== m.id || proof.assignmentId !== m.assignment.id || proof.owner !== me.id) notFound('Photo')
+  }
+  const time = Date.parse(body.occurredAt)
+  if (!Number.isFinite(time) || time < Date.parse(m.deliveryDepartedAt) || time > Date.now() + 300000) businessRule('DELIVERY_TIME_INVALID', 'Horodatage invalide')
+  const b = deliveryBooking(m, 'OUT_FOR_DELIVERY')
+  m.status = 'FAILED'; m.failureReason = body.reason; m.version++; m.updatedAt = nowIso()
+  deliveryFailureDetails.set(m.id, { failedAt: body.occurredAt, comment: body.comment?.trim() || null, photoId: body.photoId ?? null })
+  b.shipmentStatus = 'DELIVERY_FAILED'; b.shipmentVersion = (b.shipmentVersion ?? 0) + 1
+  d.availability = 'AVAILABLE'
+  notifyDispatcher(m, m.assignment, 'DELIVERY_FAILED')
+  audit(userId, 'DELIVERY_FAILED', 'SHIPMENT', b.shipmentId)
+  const result = { trackingEventId: crypto.randomUUID(), missionId: m.id, shipmentId: b.shipmentId, parcelId: b.parcelId,
+    missionStatus: 'FAILED', shipmentStatus: 'DELIVERY_FAILED', occurredAt: body.occurredAt, receivedAt: nowIso() }
+  recordOperationalFact(m, b, me, 'FAILED', result, { reason: body.reason, comment: body.comment?.trim() || null, proofIds: [body.photoId] })
+  deliveryCommands.set(key, { fingerprint, result })
+  return result
+}
+
+/** Actions du chauffeur sur ses missions (spec 08). */
+function driverAction(me, missionId, action, body, userId, headers) {
+  const d = myDriver(me)
+  const m = findOr404(db.missions, missionId, 'Mission')
+  if (m.assignment?.driverId !== d.id) notFound('Mission')
   const a = m.assignment
   switch (action) {
     case 'accept':
+      if (a.status === 'ACCEPTED') return m
       if (a.status !== 'PROPOSED') fail(409, 'ASSIGNMENT_ALREADY_ACCEPTED', 'Affectation déjà traitée')
       Object.assign(a, { status: 'ACCEPTED', respondedAt: nowIso() })
       Object.assign(m, { status: 'ASSIGNED', version: m.version + 1 })
@@ -645,25 +1189,60 @@ function driverAction(me, missionId, action, body, userId) {
     case 'decline':
       if (!body.reason?.trim()) businessRule('REASON_REQUIRED', 'Le motif est obligatoire')
       if (a.status !== 'PROPOSED') fail(409, 'ASSIGNMENT_ALREADY_ACCEPTED', 'Affectation déjà traitée')
+      if (linkedPickup(m) || linkedDelivery(m)) notifyDispatcher(m, a, linkedDelivery(m) ? 'DELIVERY_DECLINED' : 'PICKUP_DECLINED')
       m.history.push({ ...a, status: 'DECLINED', respondedAt: nowIso(), declineReason: body.reason })
       Object.assign(m, { assignment: null, status: 'PLANNED', version: m.version + 1 })
       break
     case 'start':
       if (a.status !== 'ACCEPTED') businessRule('ASSIGNMENT_NOT_ACCEPTED', 'Acceptez d’abord la mission')
       if (d.availability === 'OFF_DUTY') businessRule('DRIVER_OFF_DUTY', 'Démarrez votre service avant la mission')
+      if ((linkedPickup(m) || linkedDelivery(m)) && d.currentVehicleId !== a.vehicleId) businessRule('DRIVER_WRONG_VEHICLE', 'Vehicule affecte requis')
+      if (m.status === 'IN_PROGRESS') return m
       transition(m, ['ASSIGNED'], 'IN_PROGRESS')
       d.availability = 'ON_MISSION'
       break
     case 'complete':
+      if (linkedDelivery(m)) fail(409, 'DELIVERY_CONFIRMATION_REQUIRED', 'Preuve de livraison requise')
+      if (linkedPickup(m) && m.status !== 'COMPLETED') fail(409, 'PICKUP_CONFIRMATION_REQUIRED', 'Confirmation avec preuve requise')
+      if (linkedPickup(m)) return m
       transition(m, ['IN_PROGRESS'], 'COMPLETED')
       d.availability = 'AVAILABLE'
       break
-    case 'fail':
+    case 'fail': {
+      if (linkedDelivery(m)) fail(409, 'DELIVERY_FAILURE_COMMAND_REQUIRED', 'Echec livraison non disponible')
+      if (linkedPickup(m)) {
+        if (!['ABSENT', 'MISSING_PARCEL', 'WRONG_ADDRESS', 'REFUSED', 'ACCESS_DENIED', 'COD_UNAVAILABLE', 'DAMAGED', 'OTHER'].includes(body.reason))
+          fail(400, 'VALIDATION_ERROR', 'Motif requis')
+        if (a.status !== 'ACCEPTED' || !['IN_PROGRESS', 'FAILED'].includes(m.status))
+          fail(409, 'PICKUP_NOT_IN_PROGRESS', 'Collecte non active')
+        const supplied = headers?.get?.('Idempotency-Key') ?? Object.entries(headers ?? {}).find(([k]) => k.toLowerCase() === 'idempotency-key')?.[1]
+        if (supplied != null && (!String(supplied).trim() || String(supplied).length > 100)) businessRule('IDEMPOTENCY_KEY_REQUIRED', 'Clé invalide')
+        const key = me.id + ':' + (supplied == null ? 'legacy:' + m.id : 'client:' + supplied)
+        const fingerprint = JSON.stringify([m.id, a.id, body.reason])
+        const previous = pickupFailures.get(key)
+        if (previous) {
+          if (previous.fingerprint !== fingerprint) businessRule('IDEMPOTENCY_KEY_REUSED', 'Contenu différent')
+          return previous.result
+        }
+        if (m.status !== 'IN_PROGRESS' || d.availability !== 'ON_MISSION') fail(409, 'PICKUP_NOT_IN_PROGRESS', 'Collecte non active')
+        const booking = pickupBooking(m)
+        transition(m, ['IN_PROGRESS'], 'FAILED')
+        m.failureReason = body.reason
+        d.availability = 'AVAILABLE'
+        notifyDispatcher(m, a, 'PICKUP_FAILED')
+        audit(userId, 'MISSION_FAILED', 'MISSION', m.id)
+        const at = nowIso()
+        recordOperationalFact(m, booking, me, 'FAILED', { trackingEventId: crypto.randomUUID(), occurredAt: at, receivedAt: at }, { reason: body.reason })
+        pickupFailures.set(key, { fingerprint, result: clone(m) })
+        return m
+      }
+      if (body.reason === 'MISSING_PARCEL') businessRule('PICKUP_FAILURE_REASON_INVALID', 'Motif réservé à la collecte')
       if (!body.reason) businessRule('REASON_REQUIRED', 'Le motif d’échec est obligatoire')
       transition(m, ['IN_PROGRESS'], 'FAILED')
       m.failureReason = body.reason
       d.availability = 'AVAILABLE'
       break
+    }
     default:
       notFound()
   }
@@ -696,13 +1275,15 @@ export async function mockAdapter(config) {
       if (!params) continue
       const userId = opts.public ? null : currentUserId(config.headers)
       const me = params.tenantId ? membership(userId, params.tenantId, opts.roles ?? [], opts) : null
-      const data = handler({ params, query, body, userId, me })
+      const data = handler({ params, query, body, userId, me, headers: config.headers })
       return respond(opts.status ?? 200, data == null ? null : clone(data))
     }
     notFound(`Route simulée ${method.toUpperCase()} ${url.pathname}`)
   } catch (e) {
     if (!(e instanceof HttpProblem)) throw e
     const problem = { type: 'about:blank', title: e.code, status: e.status, detail: e.detail, instance: url.pathname, code: e.code, ...e.extra }
-    throw new AxiosError(e.detail, String(e.status), config, {}, respond(e.status, problem))
+    const response = respond(e.status, problem)
+    if (e.extra?.retryAfter) response.headers['retry-after'] = String(e.extra.retryAfter)
+    throw new AxiosError(e.detail, String(e.status), config, {}, response)
   }
 }

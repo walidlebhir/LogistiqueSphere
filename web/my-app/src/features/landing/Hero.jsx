@@ -115,10 +115,10 @@ export function Hero() {
                   </Button>
                 </form>
               ) : (
-                <form key="track" className="flex animate-fade-in gap-2" onSubmit={(e) => e.preventDefault()}>
+                <form key="track" className="flex animate-fade-in flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); navigate('/marketplace/tracking', { state: { trackingNumber: new FormData(e.currentTarget).get('trackingNumber') } }) }}>
                   <label className="flex-1">
                     <span className="sr-only">{t('landing.hero.trackPlaceholder')}</span>
-                    <input className="input font-mono" dir="ltr" placeholder={t('landing.hero.trackPlaceholder')} />
+                    <input name="trackingNumber" required maxLength={32} className="input font-mono" dir="ltr" placeholder="LS123456789012" />
                   </label>
                   <Button type="submit" className="btn-shine">{t('landing.hero.trackCta')}</Button>
                 </form>

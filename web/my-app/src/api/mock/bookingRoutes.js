@@ -1,4 +1,5 @@
 import { byPrice, cardState, carrierNameOf, estimate, isCarrierListed, norm, priceOffer, zonesOf } from './market'
+import { mockParcelLabel } from './parcelLabelMock'
 
 /**
  * Routes simulées des modules marketplace (offres du transporteur), pricing (grilles, simulateur, estimation publique)
@@ -50,6 +51,17 @@ export function bookingRoutes(h) {
     M.rateCards.find((c) => c.tenantId === tenantId && c.serviceOfferId === offerId && c.id === cardId) ?? notFound('Grille tarifaire')
   const bookable = (o) => o.status === 'PUBLISHED' && isCarrierListed(db, o.tenantId)
   const positive = (v) => (v == null || v === '' ? null : Number(v))
+  const pickupSupported = (b) => b.status === 'CONFIRMED'
+    && b.pickupMode === 'HOME_PICKUP' && ['STANDARD', 'EXPRESS'].includes(b.serviceType) && b.transportMode === 'ROAD'
+    && b.scope === 'NATIONAL' && b.originCountry && b.originCountry === b.destinationCountry
+    && b.deliveryProofMethod === 'SIGNATURE' && b.codAmount == null
+    && b.originAddressId && b.destinationAddressId && b.offerId && b.offerName?.trim()
+    && b.originCity?.trim() && b.destinationCity?.trim() && Number(b.weightKg) > 0
+  const activePickup = (b) => db.missions.some((m) => m.type === 'PICKUP'
+    && ['PLANNED', 'ASSIGNED', 'IN_PROGRESS'].includes(m.status) && (m.parcelIds ?? []).includes(b.parcelId))
+  const pickupEligible = (b) => pickupSupported(b)
+    && ['CREATED', 'READY_FOR_PICKUP'].includes(b.shipmentStatus ?? 'CREATED')
+    && !activePickup(b)
 
   function validateOffer(body) {
     requireFields(body, ['name', 'serviceType', 'transportMode', 'scope'])
@@ -58,6 +70,8 @@ export function bookingRoutes(h) {
       businessRule('INVALID_TRANSIT_TIME', 'Le délai minimal dépasse le délai maximal')
     }
     if (body.codMaxAmount != null && !body.codAllowed) businessRule('COD_NOT_ALLOWED', 'Plafond COD sans paiement à la livraison')
+    const maxDeliveryAttempts = body.maxDeliveryAttempts ?? null
+    if (maxDeliveryAttempts != null && (!Number.isInteger(maxDeliveryAttempts) || maxDeliveryAttempts < 1)) fail(400, 'VALIDATION_ERROR', 'Invalid attempt limit')
     const sla = body.responseSlaHours ?? 24
     if (sla < 1 || sla > 168) fail(400, 'VALIDATION_ERROR', 'Requête invalide', { errors: { responseSlaHours: 'doit être entre 1 et 168' } })
     return {
@@ -65,7 +79,7 @@ export function bookingRoutes(h) {
       maxWeightKg: positive(body.maxWeightKg), maxLengthCm: positive(body.maxLengthCm), homePickup: !!body.homePickup, relayDropoff: !!body.relayDropoff,
       codAllowed: !!body.codAllowed, codMaxAmount: body.codAllowed ? positive(body.codMaxAmount) : null, currency: body.currency || 'MAD',
       estimatedDaysMin: positive(body.estimatedDaysMin), estimatedDaysMax: positive(body.estimatedDaysMax),
-      acceptanceMode: body.acceptanceMode === 'AUTO' ? 'AUTO' : 'MANUAL', responseSlaHours: Number(sla),
+      acceptanceMode: body.acceptanceMode === 'AUTO' ? 'AUTO' : 'MANUAL', responseSlaHours: Number(sla), maxDeliveryAttempts,
     }
   }
 
@@ -132,7 +146,12 @@ export function bookingRoutes(h) {
     const due = new Date(now.getTime() + o.responseSlaHours * HOUR).toISOString()
     const b = {
       id: crypto.randomUUID(), reference: newReference(), tenantId: o.tenantId, organizationId: c.organizationId, customerId: c.customerId,
-      shipmentRequestId: r.id, orderReference: r.orderReference, offerId: o.id, offerName: o.name, pickupMode: cmd.pickupMode,
+      shipmentRequestId: r.id, orderReference: r.orderReference, offerId: o.id, offerName: o.name, maxDeliveryAttempts: o.maxDeliveryAttempts ?? 3, pickupMode: cmd.pickupMode,
+      serviceType: o.serviceType, transportMode: o.transportMode, scope: o.scope,
+      originCountry: orgOf(c).billingAddress.countryCode, destinationCountry: r.countryCode,
+      originAddressId: orgOf(c).billingAddress.id, destinationAddressId: crypto.randomUUID(),
+      deliveryProofMethod: r.codAmount == null && !(Number(r.declaredValue) > 0) ? 'SIGNATURE' : null,
+      shipmentId: crypto.randomUUID(), parcelId: crypto.randomUUID(),
       pickupSlotStart: cmd.pickupSlotStart ?? null, pickupSlotEnd: cmd.pickupSlotEnd ?? null, instructions: cmd.instructions || null,
       originCity: orgOf(c).billingAddress.city, destinationCity: r.city, destinationPostalCode: r.postalCode, recipientName: r.recipientName,
       weightKg: r.weightKg, lengthCm: r.lengthCm, widthCm: r.widthCm, heightCm: r.heightCm, contents: r.contents, declaredValue: r.declaredValue,
@@ -354,6 +373,24 @@ export function bookingRoutes(h) {
       const c = member(userId)
       return customerView(M.bookings.find((b) => b.id === params.bookingId && b.organizationId === c.organizationId) ?? notFound('Réservation'))
     }],
+    ['get', `${ORG}/bookings/:bookingId/shipment-status`, ({ userId, params }) => {
+      const c = member(userId)
+      const b = M.bookings.find(x => x.id === params.bookingId && x.organizationId === c.organizationId) ?? notFound('Reservation')
+      return { bookingId: b.id, shipmentStatus: b.trackingNumber ? (b.shipmentStatus ?? 'CREATED') : null }
+    }],
+    ['get', `${ORG}/bookings/:bookingId/label`, ({ userId, params }) => {
+      if (!B.customers.some(c => c.userId === userId)) notFound('Client')
+      const c = member(userId)
+      const b = M.bookings.find((x) => x.id === params.bookingId && x.organizationId === c.organizationId) ?? notFound('Réservation')
+      if (!pickupSupported(b) || !b.trackingNumber || b.shipmentStatus === 'CANCELLED') fail(409, 'LABEL_UNAVAILABLE', 'Étiquette indisponible')
+      const pdf = mockParcelLabel(b.trackingNumber)
+      if ((b.shipmentStatus ?? 'CREATED') === 'CREATED') {
+        b.shipmentStatus = 'READY_FOR_PICKUP'
+          b.shipmentUpdatedAt = new Date().toISOString()
+        b.shipmentVersion = (b.shipmentVersion ?? 0) + 1
+      }
+      return pdf
+    }],
     ['post', `${ORG}/bookings/:bookingId/cancel`, ({ userId, params, query }) => {
       const c = member(userId)
       const b = M.bookings.find((x) => x.id === params.bookingId && x.organizationId === c.organizationId) ?? notFound('Réservation')
@@ -366,6 +403,97 @@ export function bookingRoutes(h) {
     }],
 
     // ===== File des demandes du transporteur (US-COM-08, CarrierBookingController) ====================
+    ['get', `${T}/pickup-planning`, ({ params, query, me }) => {
+      if ([query.page, query.size].some((value) => value != null && !/^-?\d+$/.test(String(value)))) {
+        fail(400, 'MALFORMED_REQUEST', 'Pagination invalide')
+      }
+      const { from, to, agencyId, status, offer, zone } = query
+      const unassigned = String(query.unassigned ?? 'false') === 'true'
+      const validDate = (value) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value)
+        && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value
+        && !value.startsWith('0000'))
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+      if ((status && !['CREATED', 'READY_FOR_PICKUP'].includes(status)) || !validDate(from) || !validDate(to)
+        || (from && to && from > to) || (agencyId && !uuid.test(agencyId))
+        || (agencyId && unassigned) || !['true', 'false'].includes(String(query.unassigned ?? 'false'))
+        || String(offer ?? '').length > 200 || String(zone ?? '').length > 200) {
+        fail(400, 'VALIDATION_ERROR', 'Filtres invalides')
+      }
+      const scope = me.role === 'DISPATCHER' ? me.agencyId : null
+      if (agencyId && ((scope && scope !== agencyId) || !db.agencies.some((a) => a.id === agencyId))) notFound('Agence')
+      const localDate = (iso) => {
+        const parts = new Intl.DateTimeFormat('en-CA', { timeZone: db.tenant.timezone, year: 'numeric', month: '2-digit', day: '2-digit' })
+          .formatToParts(new Date(iso))
+        const part = (type) => parts.find((p) => p.type === type).value
+        return `${part('year')}-${part('month')}-${part('day')}`
+      }
+      const matches = (value, search) => !search || String(value ?? '').toLowerCase().includes(String(search).trim().toLowerCase())
+      const list = M.bookings.filter((b) => b.tenantId === params.tenantId && pickupEligible(b))
+        .filter((b) => !scope || b.agencyId === scope)
+        .filter((b) => (!agencyId || b.agencyId === agencyId) && (!unassigned || !b.agencyId)
+          && (!status || (b.shipmentStatus ?? 'CREATED') === status) && matches(b.originCity, zone) && matches(b.offerName, offer)
+          && (!from || localDate(b.pickupSlotStart ?? b.confirmedAt) >= from)
+          && (!to || localDate(b.pickupSlotStart ?? b.confirmedAt) <= to))
+        .sort((a, b) => Number(b.serviceType === 'EXPRESS') - Number(a.serviceType === 'EXPRESS')
+            || a.confirmedAt.localeCompare(b.confirmedAt) || a.shipmentId.localeCompare(b.shipmentId))
+        .map((b) => ({
+          shipmentId: b.shipmentId, parcelId: b.parcelId, trackingNumber: b.trackingNumber,
+          barcode: `${b.trackingNumber}-1`, status: b.shipmentStatus ?? 'CREATED', agencyId: b.agencyId ?? null, offerId: b.offerId,
+          offerName: b.offerName, serviceType: b.serviceType, originCity: b.originCity, destinationCity: b.destinationCity,
+          originAddressId: b.originAddressId, destinationAddressId: b.destinationAddressId,
+          weightKg: b.weightKg, pickupSlotStart: b.pickupSlotStart, pickupSlotEnd: b.pickupSlotEnd, createdAt: b.confirmedAt,
+          version: b.shipmentVersion ?? 0,
+        }))
+      return page(list, { page: Math.max(0, Number(query.page ?? 0)), size: Math.max(1, Math.min(100, Number(query.size ?? 20))) })
+    }, { roles: ['DISPATCHER'] }],
+    ['post', `${T}/pickup-planning/:shipmentId/assign-agency`, ({ params, body, me, userId }) => {
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+      if (!uuid.test(body.agencyId ?? '') || !Number.isSafeInteger(body.version) || body.version < 0) {
+        fail(400, 'VALIDATION_ERROR', 'Agence et version obligatoires')
+      }
+      if (me.role === 'DISPATCHER' && me.agencyId) notFound('Expédition')
+      if (!db.agencies.some((agency) => agency.id === body.agencyId && agency.status === 'ACTIVE')) notFound('Agence active')
+      const b = M.bookings.find((booking) => booking.tenantId === params.tenantId && booking.shipmentId === params.shipmentId)
+        ?? notFound('Expédition')
+      if (body.version !== (b.shipmentVersion ?? 0)) fail(409, 'STALE_VERSION', 'Version périmée')
+      if (b.agencyId || !pickupEligible(b)) fail(409, 'PICKUP_NOT_ASSIGNABLE', 'Expédition indisponible pour le rattachement')
+      b.agencyId = body.agencyId
+      b.shipmentVersion = (b.shipmentVersion ?? 0) + 1
+      audit(userId, 'SHIPMENT_AGENCY_ASSIGNED', 'SHIPMENT', b.shipmentId, JSON.stringify({ agencyId: b.agencyId }))
+      return { shipmentId: b.shipmentId, agencyId: b.agencyId, version: b.shipmentVersion }
+    }, { roles: ['DISPATCHER'] }],
+    ['post', `${T}/pickup-planning/:shipmentId/plan`, ({ params, body, me, userId }) => {
+      const validDate = /^\d{4}-\d{2}-\d{2}$/.test(body.scheduledDate ?? '') &&
+        !Number.isNaN(Date.parse(body.scheduledDate)) && new Date(body.scheduledDate).toISOString().slice(0, 10) === body.scheduledDate
+      const validWindow = (!body.windowStart && !body.windowEnd) ||
+        (body.windowStart && body.windowEnd && Date.parse(body.windowEnd) > Date.parse(body.windowStart))
+      if (!validDate || !validWindow || !Number.isSafeInteger(body.version) || body.version < 0) {
+        fail(400, 'VALIDATION_ERROR', 'Date, version ou créneau invalides')
+      }
+      const b = M.bookings.find((x) => x.tenantId === params.tenantId && x.shipmentId === params.shipmentId) ?? notFound('Expédition')
+      if (me.role === 'DISPATCHER' && me.agencyId && me.agencyId !== b.agencyId) notFound('Expédition')
+      if (body.version !== (b.shipmentVersion ?? 0)) fail(409, 'STALE_VERSION', 'Version périmée')
+      if (activePickup(b)) fail(409, 'PICKUP_ALREADY_PLANNED', 'Une mission de collecte est déjà active')
+      if (!b.agencyId || !pickupEligible(b)) fail(409, 'PICKUP_NOT_PLANNABLE', 'Collecte indisponible')
+      if (!db.agencies.some(a => a.id === b.agencyId && a.status === 'ACTIVE')) notFound('Agence active')
+      if (!b.transportLegId) {
+        b.transportLegId = crypto.randomUUID()
+        b.legStatus = 'PLANNED'
+        b.legPlannedDeparture = body.windowStart ?? null
+        b.legPlannedArrival = body.windowEnd ?? null
+        b.shipmentVersion = (b.shipmentVersion ?? 0) + 1
+      }
+      const mission = {
+        id: crypto.randomUUID(), type: 'PICKUP', status: 'PLANNED', label: b.trackingNumber,
+        agencyId: b.agencyId, scheduledDate: body.scheduledDate, windowStart: body.windowStart ?? null,
+        windowEnd: body.windowEnd ?? null, routeOrder: null, transportLegId: b.transportLegId,
+        parcelCount: 1, parcelIds: [b.parcelId], failureReason: null, cancelReason: null,
+        assignment: null, history: [], createdAt: nowIso(), updatedAt: nowIso(), version: 0,
+      }
+      db.missions.push(mission)
+      audit(userId, 'MISSION_CREATED', 'MISSION', mission.id, mission.label)
+      return mission
+    }, { roles: ['DISPATCHER'], status: 201 }],
     ['get', `${T}/bookings`, ({ params, query }) => {
       expireOverdue()
       const list = M.bookings.filter((b) => b.tenantId === params.tenantId && (!query.status || b.status === query.status))

@@ -21,6 +21,7 @@ import { useSites } from '@/features/sites/api'
 import { useIncidents } from '@/features/incidents/api'
 import { IncidentList } from '@/features/incidents/IncidentList'
 import { DispatchMap } from './DispatchMap'
+import { useDispatchNotifications } from './api'
 
 const HOURS = [8, 10, 12, 14, 16, 18]
 const COLORS = { ASSIGNED: 'bg-blue-500', IN_PROGRESS: 'bg-brand', COMPLETED: 'bg-green-600', FAILED: 'bg-red-600' }
@@ -33,6 +34,7 @@ export default function DispatchPage() {
   const { t } = useTranslation()
   const { tenantId, can } = useTenant()
   const writable = can('missions.write')
+  const alerts = useDispatchNotifications(tenantId, writable)
   const today = useToday()
   const overview = useOverview(tenantId)
   const missions = useMissions(tenantId, { from: today, to: today, size: 100 })
@@ -67,6 +69,17 @@ export default function DispatchPage() {
         )}
       </div>
 
+      {writable && <Card className="mb-5" title={t('dispatch.pickupAlerts')}>
+        {alerts.isPending ? <Skeleton className="h-10" /> : alerts.isError ? <ErrorState error={alerts.error} onRetry={alerts.refetch} />
+          : alerts.data.length === 0 ? <EmptyState message={t('myDay.noNotification')} /> : <ul className="max-h-48 space-y-2 overflow-auto">
+          {alerts.data.map((notice) => <li key={notice.id} className="flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2 text-sm">
+            <div><p>{t(`dispatch.pickupNotice.${notice.templateCode}`)}</p>
+              {notice.failureReason && <p className="text-xs text-red-700">{t(notice.failureReason === 'ABSENT' ? 'failReason.PICKUP_ABSENT' : `failReason.${notice.failureReason}`, { defaultValue: notice.failureReason })}</p>}
+              {notice.templateCode === 'PICKUP_FAILED' && <Link to={`/t/${tenantId}/pickup-planning`} className="text-xs font-semibold text-brand">{t('dispatch.replanPickup')}</Link>}
+            </div>
+            <span className="text-xs text-slate-500">{formatTime(notice.createdAt)}</span>
+          </li>)}</ul>}
+      </Card>}
       <div className="grid gap-5 xl:grid-cols-[1fr_380px]">
         <div className="space-y-5">
           <Card title={t('dispatch.map')}>

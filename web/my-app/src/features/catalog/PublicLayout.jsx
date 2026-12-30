@@ -15,16 +15,19 @@ import { cn } from '@/lib/cn'
 export function PublicLayout() {
   const { t } = useTranslation()
   const signedIn = useAuthStore((s) => !!(s.accessToken || s.refreshToken))
+  const customer = useAuthStore(s => s.customer)
   return (
     <div className="flex min-h-screen flex-col">
       <header className="bg-navy-glow sticky top-0 z-30 border-b border-white/5 text-slate-300 shadow-[0_8px_24px_-16px_rgba(11,31,58,.8)]">
-        <nav className="mx-auto flex max-w-7xl items-center gap-6 px-5 py-4" aria-label="Site">
+        <nav className="mx-auto flex max-w-7xl items-center flex-wrap gap-3 px-4 py-4 sm:gap-5 sm:px-5" aria-label="Site">
           <Link to="/" aria-label="LogiSphere"><Logo /></Link>
           <NavLink to="/marketplace" end={false}
             className={({ isActive }) => cn('hidden rounded-lg px-3 py-1.5 text-[13.5px] font-semibold transition-colors sm:block', isActive ? 'bg-white/10 text-white' : 'hover:bg-white/5 hover:text-white')}>
             {t('catalog.nav')}
           </NavLink>
-          <div className="ms-auto flex items-center gap-4">
+          <NavLink to="/marketplace/tracking" className={({ isActive }) => cn('rounded-lg px-2 py-1.5 text-sm font-semibold transition-colors', isActive ? 'bg-white/10 text-white' : 'hover:bg-white/5 hover:text-white')}>{t('customerTracking.publicNav')}</NavLink>
+          {signedIn && customer && <Link to="/marketplace/my-shipments" className="rounded-lg px-2 py-1.5 text-sm font-semibold hover:bg-white/5 hover:text-white">{t('customerTracking.myShipments')}</Link>}
+          <div className="ms-auto flex items-center gap-2 sm:gap-4">
             <LanguageSwitcher dark />
             <Link to={signedIn ? '/espaces' : '/login'}>
               <Button size="sm"><LogIn className="size-4 rtl:rotate-180" aria-hidden />{t(signedIn ? 'catalog.mySpace' : 'landing.menu.login')}</Button>

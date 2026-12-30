@@ -197,6 +197,46 @@ public class BookingService {
                 BookingService::customerView);
     }
 
+    /** Same scope for the customer tracking list and detail: organization OR individual owner. */
+    public org.saas.logisphere.booking.dto.AuthorizedTrackingBooking trackingBooking(UUID userId, UUID bookingId) {
+        var scope = requests.trackingScope(userId);
+        var found = scope.organizationId() == null
+                ? bookings.findByCustomerIdAndOrganizationIdIsNullAndId(scope.customerId(), bookingId)
+                : bookings.findByOrganizationIdAndId(scope.organizationId(), bookingId);
+        var b = found.filter(value -> value.getStatus() == BookingStatus.CONFIRMED && value.getTrackingNumber() != null)
+                .orElseThrow(() -> new NotFoundException("Expedition introuvable"));
+        String name = BookingSnapshot.read(b.getParcelSnapshot()).carrierName();
+        if (name == null || name.isBlank()) name = tenants.namesForAuthorizedBookings(Set.of(b.getTenantId())).get(b.getTenantId());
+        return new org.saas.logisphere.booking.dto.AuthorizedTrackingBooking(b.getId(), b.getTenantId(), b.getTrackingNumber(), name);
+    }
+
+    /** Internal projection for an already-validated shipment; no booking/contact data leaves this module. */
+    public String trackingCarrierName(UUID tenantId, UUID bookingId, String trackingNumber) {
+        var b = bookings.findByTenantIdAndId(tenantId, bookingId)
+                .filter(value -> trackingNumber.equals(value.getTrackingNumber()))
+                .orElseThrow(() -> new NotFoundException("Expedition introuvable"));
+        String name = BookingSnapshot.read(b.getParcelSnapshot()).carrierName();
+        return name == null || name.isBlank() ? tenants.namesForAuthorizedBookings(Set.of(tenantId)).get(tenantId) : name;
+    }
+
+    public PageResponse<org.saas.logisphere.booking.dto.TrackingBookingItem> trackingBookings(UUID userId, int page, int size) {
+        var scope = requests.trackingScope(userId);
+        var pageable = PageRequest.of(Math.max(0, page), PageResponse.clampSize(size), Sort.by(Sort.Direction.DESC, "confirmedAt", "id"));
+        var found = scope.organizationId() == null
+                ? bookings.findAllByCustomerIdAndOrganizationIdIsNullAndStatusAndTrackingNumberIsNotNull(scope.customerId(), BookingStatus.CONFIRMED, pageable)
+                : bookings.findAllByOrganizationIdAndStatusAndTrackingNumberIsNotNull(scope.organizationId(), BookingStatus.CONFIRMED, pageable);
+        var namesByBooking = new LinkedHashMap<UUID, String>();
+        var missingTenantIds = new java.util.HashSet<UUID>();
+        for (var b : found.getContent()) {
+            String name = BookingSnapshot.read(b.getParcelSnapshot()).carrierName();
+            if (name == null || name.isBlank()) missingTenantIds.add(b.getTenantId());
+            else namesByBooking.put(b.getId(), name);
+        }
+        var fallback = tenants.namesForAuthorizedBookings(missingTenantIds);
+        return PageResponse.of(found, b -> new org.saas.logisphere.booking.dto.TrackingBookingItem(b.getId(), b.getTrackingNumber(),
+                namesByBooking.getOrDefault(b.getId(), fallback.get(b.getTenantId())), b.getConfirmedAt()));
+    }
+
     public BookingView getForOrganization(UUID userId, UUID bookingId) {
         BusinessMember member = requests.requireMember(userId);
         return customerView(requireOrganizationBooking(member, bookingId));
@@ -244,7 +284,7 @@ public class BookingService {
         return carrierView(requireTenantBooking(tenantId, bookingId));
     }
 
-    /** Accepter (CA3) : CONFIRMED, numéro de suivi, création de l'expédition (module shipment, après commit). */
+    /** Accepter (CA3) : CONFIRMED, numéro de suivi, création atomique de l'expédition par shipment avant commit. */
     @Transactional
     public CarrierBookingView accept(UUID userId, UUID tenantId, UUID bookingId, Long expectedVersion) {
         tenants.requireMembership(tenantId, userId, SALES);
@@ -336,7 +376,44 @@ public class BookingService {
         }
         return new ShipmentPlan(b.getTrackingNumber(), b.getSenderAddressId(), b.getRecipientAddressId(),
                 s.international(), b.getCodAmount(), b.getCodCurrency(), s.weightKg(), s.lengthCm(), s.widthCm(),
-                s.heightCm(), s.contents(), s.declaredValue(), s.currency(), false);
+                s.heightCm(), s.contents(), s.declaredValue(), s.currency(), false,
+                new ShipmentPlan.PlanningDetails(b.getPickupMode().name(), b.getPickupSlotStart(),
+                        b.getPickupSlotEnd(), b.getServiceOfferId(), s.offerName(), s.serviceType(),
+                        s.transportMode(), s.scope(), s.deliveryProofMethod(), s.originCity(),
+                        s.originCountry(), s.destinationCity(), s.destinationCountry(), s.maxDeliveryAttempts()));
+    }
+
+    /**
+     * Frontière interne shipment : verrouille la réservation confirmée pour sérialiser les relectures
+     * de BookingConfirmed. Le snapshot reste celui de la réservation.
+     */
+    @Transactional
+    public ShipmentPlan lockConfirmedShipmentPlan(UUID tenantId, UUID bookingId) {
+        return bookings.lockAllByTenant(tenantId, Set.of(bookingId)).stream()
+                .filter(b -> b.getStatus() == BookingStatus.CONFIRMED)
+                .findFirst().map(BookingService::shipmentPlan).orElse(null);
+    }
+
+    /** Caller has verified a started pickup assigned to the driver; no arbitrary address IDs. */
+    @Transactional(readOnly = true)
+    public org.saas.logisphere.booking.dto.PickupContact pickupContact(UUID tenantId, UUID bookingId, UUID originId) {
+        Booking b = requireTenantBooking(tenantId, bookingId);
+        if (b.getStatus() != BookingStatus.CONFIRMED || !b.getSenderAddressId().equals(originId)) {
+            throw new NotFoundException("Adresse de collecte introuvable");
+        }
+        var a = requests.pickupAddress(b.getOrganizationId(), b.getCustomerId(), originId);
+        return new org.saas.logisphere.booking.dto.PickupContact(a.contactName(), a.contactPhone(), a.line1(),
+                a.line2(), a.city(), a.postalCode(), a.countryCode());
+    }
+
+    @Transactional(readOnly = true)
+    public org.saas.logisphere.booking.dto.DeliveryDestination deliveryDestination(UUID tenantId, UUID bookingId, UUID addressId) {
+        Booking b = requireTenantBooking(tenantId, bookingId);
+        if (b.getStatus() != BookingStatus.CONFIRMED || !b.getRecipientAddressId().equals(addressId))
+            throw new NotFoundException("Adresse de livraison introuvable");
+        return requests.deliveryAddress(b.getOrganizationId(), b.getCustomerId(), addressId)
+                .map(a -> new org.saas.logisphere.booking.dto.DeliveryDestination(addressId, a.contactPhone(), a.latitude(), a.longitude()))
+                .orElse(new org.saas.logisphere.booking.dto.DeliveryDestination(addressId, null, null, null));
     }
 
     private Booking requireTenantBooking(UUID tenantId, UUID bookingId) {
@@ -473,7 +550,11 @@ public class BookingService {
         return new BookingSnapshot(r.orderReference(), offer.carrierName(), offer.name(), offer.serviceType(),
                 offer.estimatedDaysMin(), offer.estimatedDaysMax(), r.sender().city(), r.sender().countryCode(),
                 r.city(), r.postalCode(), r.countryCode(), r.recipientName(), r.weightKg(), r.lengthCm(),
-                r.widthCm(), r.heightCm(), r.contents(), r.declaredValue(), r.currency(), insured);
+                r.widthCm(), r.heightCm(), r.contents(), r.declaredValue(), r.currency(), insured,
+                offer.transportMode(), offer.scope(),
+                // US-DRV-08: signature par défaut; seuil OTP non configuré, valeur positive exclue.
+                !r.hasCashOnDelivery() && (r.declaredValue() == null || r.declaredValue().signum() == 0)
+                        ? "SIGNATURE" : null, offer.maxDeliveryAttempts());
     }
 
     private static String blankToNull(String value) {

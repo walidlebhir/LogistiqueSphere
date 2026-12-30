@@ -10,6 +10,8 @@ export const ROLES = ['ADMIN', 'SALES', 'DISPATCHER', 'AGENT', 'ACCOUNTANT', 'FL
 const P = {
   // Opérations (DispatchService : READERS = DISPATCHER, FLEET_MANAGER ; PLANNERS = DISPATCHER)
   'overview.read': ['DISPATCHER', 'FLEET_MANAGER'],
+  'pickupPlanning.read': ['DISPATCHER'],
+  'tracking.read': ['DISPATCHER'],
   'missions.read': ['DISPATCHER', 'FLEET_MANAGER'],
   'missions.write': ['DISPATCHER'],
   // Flotte et chauffeurs (READERS = FLEET_MANAGER, DISPATCHER ; WRITERS = FLEET_MANAGER)

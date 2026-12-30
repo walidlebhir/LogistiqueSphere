@@ -151,6 +151,17 @@ public class CarrierService {
         return agencies.findByIdAndTenantId(agencyId, tenantId).map(Agency::isActive).orElse(false);
     }
 
+    /** Appartenance d'une agence, même fermée, pour les filtres historiques. Appelant autorisé au préalable. */
+    @Transactional(readOnly = true)
+    public boolean ownsAgency(UUID tenantId, UUID agencyId) {
+        return agencies.findByIdAndTenantId(agencyId, tenantId).isPresent();
+    }
+
+    /** Vérifie l'agence dans la transaction de rattachement ; une fermeture concurrente attend le commit. */
+    public boolean lockActiveAgency(UUID tenantId, UUID agencyId) {
+        return agencies.lockByTenantIdAndId(tenantId, agencyId).map(Agency::isActive).orElse(false);
+    }
+
     public SiteView closeAgency(UUID userId, UUID tenantId, UUID agencyId) {
         tenants.requireMembership(tenantId, userId, EmployeeRole.ADMIN);
         Agency agency = agencies.findByIdAndTenantId(agencyId, tenantId)

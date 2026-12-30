@@ -13,7 +13,7 @@ export const useMissions = (tenantId, params, options = {}) =>
 export const useMission = (tenantId, id) =>
   useQuery({ queryKey: keys.mission(tenantId, id), queryFn: () => dispatchApi.mission(tenantId, id), enabled: !!id })
 
-const invalidate = (t) => [all.missions(t), all.overview(t), all.drivers(t)]
+const invalidate = (t) => [all.missions(t), all.overview(t), all.drivers(t), all.pickupPlanning(t)]
 
 export const useCreateMission = (tenantId, onSuccess) =>
   useApiMutation({

@@ -21,6 +21,8 @@ import { useVehicles } from '@/features/fleet/api'
 import { MISSION_TYPES, useCancelMission, useMissions } from './api'
 import { MissionFormModal } from './MissionFormModal'
 import { AssignModal } from './AssignModal'
+import { DeliveryFailuresModal } from './DeliveryFailuresModal'
+import { DirectDeliveryModal } from './DirectDeliveryModal'
 
 const STATUSES = ['PLANNED', 'ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'FAILED', 'CANCELLED']
 
@@ -49,6 +51,8 @@ export default function MissionsPage() {
 
   const [form, setForm] = useState(() => (searchParams.get('new') ? { mission: null } : null))
   const [assigning, setAssigning] = useState(null)
+  const [failureQueue, setFailureQueue] = useState(false)
+  const [planningDelivery, setPlanningDelivery] = useState(null)
   const [cancelling, setCancelling] = useState(null)
   const [details, setDetails] = useState(null)
   const cancel = useCancelMission(tenantId, () => setCancelling(null))
@@ -68,7 +72,7 @@ export default function MissionsPage() {
       <PageHeader
         title={t('missions.title')}
         subtitle={t('missions.subtitle')}
-        actions={writable && <Button onClick={() => setForm({ mission: null })}><Plus className="size-4" aria-hidden />{t('missions.create')}</Button>}
+        actions={writable && <><Button variant="outline" onClick={() => setFailureQueue(true)}>{t('deliveryFailure.queue')}</Button><Button onClick={() => setForm({ mission: null })}><Plus className="size-4" aria-hidden />{t('missions.create')}</Button></>}
       />
 
       <Card>
@@ -142,9 +146,15 @@ export default function MissionsPage() {
                       <span className="text-slate-400">{t('missions.unassigned')}</span>
                     )}
                   </td>
-                  <td><StatusBadge domain="missionStatus" value={m.status} /></td>
+                  <td><StatusBadge domain="missionStatus" value={m.status} />
+                    {m.type === 'DELIVERY' && m.status === 'IN_PROGRESS' && m.scannedParcelCount > 0 && <p className="mt-1 text-xs font-semibold text-green-700">{t(m.deliveryDepartedAt ? 'directDelivery.departed' : m.retryOfMissionId ? 'deliveryFailure.retryLoaded' : 'directDelivery.loaded')}</p>}
+                    {m.type === 'DELIVERY' && m.status === 'COMPLETED' && m.deliveryDepartedAt && <p className="mt-1 text-xs font-semibold text-green-700">{t('directDelivery.delivered')}</p>}
+                  </td>
                   <td>
                     <div className="flex justify-end gap-1">
+                      {writable && m.type === 'PICKUP' && m.status === 'COMPLETED' && m.parcelCount === 1 && m.transportLegId && m.assignment && (
+                        <Button size="sm" variant="outline" onClick={() => setPlanningDelivery(m)}><CalendarClock className="size-3.5" aria-hidden />{t('directDelivery.plan')}</Button>
+                      )}
                       {writable && modifiable(m) && (
                         <>
                           <Button size="sm" variant="outline" onClick={() => setAssigning(m)}>
@@ -174,6 +184,8 @@ export default function MissionsPage() {
       {writable && (
         <>
           <MissionFormModal open={!!form} mission={form?.mission} sites={sites.data ?? []} tenantId={tenantId} onClose={closeForm} />
+          <DeliveryFailuresModal open={failureQueue} tenantId={tenantId} drivers={drivers.data ?? []} vehicles={vehicles.data?.content ?? []} onClose={() => setFailureQueue(false)} />
+          <DirectDeliveryModal mission={planningDelivery} tenantId={tenantId} onClose={() => setPlanningDelivery(null)} />
           <AssignModal mission={assigning} drivers={drivers.data ?? []} vehicles={vehicles.data?.content ?? []} tenantId={tenantId} onClose={() => setAssigning(null)} />
           <ReasonModal
             open={!!cancelling}
@@ -206,7 +218,7 @@ function MissionDetails({ mission: m, siteName, onClose }) {
             <Item label={t('missions.window')}><span dir="ltr">{m.windowStart ? `${formatTime(m.windowStart)}–${formatTime(m.windowEnd)}` : '—'}</span></Item>
             <Item label={t('missions.agency')}>{siteName ?? '—'}</Item>
             <Item label={t('missions.routeOrder')}>{m.routeOrder ?? '—'}</Item>
-            {m.failureReason && <Item label={t('missions.failureReason')}>{t(`failReason.${m.failureReason}`, { defaultValue: m.failureReason })}</Item>}
+            {m.failureReason && <Item label={t('missions.failureReason')}>{t(m.type === 'PICKUP' && m.failureReason === 'ABSENT' ? 'failReason.PICKUP_ABSENT' : `failReason.${m.failureReason}`, { defaultValue: m.failureReason })}</Item>}
             {m.cancelReason && <Item label={t('missions.cancelReason')}>{m.cancelReason}</Item>}
           </dl>
           <div>

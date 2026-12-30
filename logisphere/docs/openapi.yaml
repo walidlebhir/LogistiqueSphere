@@ -1068,7 +1068,7 @@ paths:
       tags:
       - Mes missions (chauffeur)
       summary: Déclarer l'échec de la mission
-      description: Motif normalisé. US-DRV-09.
+      description: "Motif normalisé. Pour une collecte liée, aucune garde ne change; événement FAILED et alerte dispatcher atomiques. Même clé et motif: rejeu; autre motif: 422; nouvelle clé après échec ou collecte réussie: 409. Sans clé: clé stable par mission pour compatibilité."
       operationId: fail
       parameters:
       - name: tenantId
@@ -1083,6 +1083,12 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          type: string
+          maxLength: 100
       requestBody:
         content:
           application/json:
@@ -1096,6 +1102,16 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/MissionView"
+        "400":
+          description: Requête invalide
+        "403":
+          description: Rôle non autorisé
+        "404":
+          description: Mission hors périmètre
+        "409":
+          description: Mission non active ou nouvelle intention après échec ou collecte
+        "422":
+          description: Motif incompatible ou contenu différent pour une même clé
   /api/v1/tenants/{tenantId}/my-missions/{missionId}/decline:
     post:
       tags:
@@ -1183,6 +1199,264 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/MissionView"
+  /api/v1/tenants/{tenantId}/pickup-planning:
+    get:
+      tags:
+      - Dispatch
+      summary: Lister les collectes à planifier
+      description: "US-DSP-01, RG-DSP-06, RG-TR-12. ADMIN ou DISPATCHER. Expéditions admissibles sans mission PICKUP active; périmètre tenant et agence. Filtres cumulables. EXPRESS en tête, puis date de création et identifiant."
+      operationId: pickupPlanning
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: page
+        in: query
+        description: Index de page, ramené à 0 si négatif
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        description: Taille de page, bornée entre 1 et 100
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum: [CREATED, READY_FOR_PICKUP]
+      - name: from
+        in: query
+        description: Jour de collecte minimum inclus (date de création sans créneau), fuseau du tenant
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        description: Jour de collecte maximum inclus (date de création sans créneau), fuseau du tenant
+        schema:
+          type: string
+          format: date
+      - name: agencyId
+        in: query
+        description: Agence du tenant et du périmètre autorisé
+        schema:
+          type: string
+          format: uuid
+      - name: unassigned
+        in: query
+        description: Seulement non affectées (incompatible avec agencyId si true)
+        schema:
+          type: boolean
+      - name: zone
+        in: query
+        description: Recherche littérale partielle dans la ville de collecte, insensible à la casse
+        schema:
+          type: string
+          maxLength: 200
+      - name: offer
+        in: query
+        description: Recherche littérale partielle dans le nom de l'offre confirmée, insensible à la casse
+        schema:
+          type: string
+          maxLength: 200
+      responses:
+        "200":
+          description: Page des collectes à planifier
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageResponsePickupPlanningView'
+        "400":
+          description: Filtres invalides (VALIDATION_ERROR) ou paramètre de mauvais type (MALFORMED_REQUEST)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PickupPlanningProblem'
+        "401":
+          description: Authentification requise
+        "403":
+          description: Rôle non autorisé (FORBIDDEN)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PickupPlanningProblem'
+        "404":
+          description: Transporteur ou agence inconnu ou hors périmètre (NOT_FOUND)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PickupPlanningProblem'
+  /api/v1/tenants/{tenantId}/pickup-planning/{shipmentId}/assign-agency:
+    post:
+      tags:
+      - Dispatch
+      summary: Rattacher manuellement une agence à une expédition
+      description: "US-DSP-01, RG-DSP-06, RG-TR-12/42/60. ADMIN ou DISPATCHER global ; agence active du tenant ; rattachement initial uniquement."
+      operationId: assignPickupAgency
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: shipmentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignPickupAgencyRequest'
+      responses:
+        "200":
+          description: Agence rattachée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PickupAgencyAssignmentView'
+        "400":
+          description: VALIDATION_ERROR ou MALFORMED_REQUEST
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PickupPlanningProblem'
+        "401":
+          description: Authentification requise
+        "403":
+          description: Rôle non autorisé (FORBIDDEN)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PickupPlanningProblem'
+        "404":
+          description: Expédition ou agence active introuvable ou hors périmètre (NOT_FOUND)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PickupPlanningProblem'
+        "409":
+          description: Version périmée (STALE_VERSION) ou rattachement impossible (PICKUP_NOT_ASSIGNABLE)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PickupPlanningProblem'
+  /api/v1/tenants/{tenantId}/pickup-planning/{shipmentId}/plan:
+    post:
+      tags: [Dispatch]
+      summary: Planifier une mission PICKUP liée au colis
+      description: ADMIN ou DISPATCHER dans son périmètre ; expédition admissible et agence active. Une seule mission PICKUP active par colis, même sous concurrence.
+      operationId: planLinkedPickup
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: shipmentId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanPickupRequest'
+      responses:
+        "201":
+          description: Mission de collecte planifiée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MissionView'
+        "400":
+          description: VALIDATION_ERROR ou MALFORMED_REQUEST
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PickupPlanningProblem'
+        "401":
+          description: Authentification requise
+        "403":
+          description: Rôle non autorisé
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PickupPlanningProblem'
+        "404":
+          description: Expédition ou agence active introuvable dans ce périmètre
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PickupPlanningProblem'
+        "409":
+          description: STALE_VERSION, PICKUP_NOT_PLANNABLE ou PICKUP_ALREADY_PLANNED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PickupPlanningProblem'
+  /api/v1/customers/me/organization/bookings/{bookingId}/label:
+    get:
+      tags: [Document]
+      summary: Télécharger l'étiquette privée du colis
+      description: Réservation confirmée admissible appartenant à l'organisation du client. PDF déterministe ; passe de CREATED à READY_FOR_PICKUP seulement après un rendu réussi.
+      operationId: downloadBookingLabel
+      parameters:
+      - name: bookingId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Étiquette PDF privée, sans cache
+          headers:
+            Content-Disposition:
+              schema: {type: string}
+              description: Nom de fichier en pièce jointe
+            Cache-Control:
+              schema: {type: string}
+              description: no-store, private
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+        "400":
+          description: MALFORMED_REQUEST (identifiant invalide)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PickupPlanningProblem'
+        "401":
+          description: Authentification requise
+        "403":
+          description: Accès client non autorisé
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PickupPlanningProblem'
+        "404":
+          description: Réservation ou étiquette introuvable dans cette organisation
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PickupPlanningProblem'
+        "409":
+          description: LABEL_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PickupPlanningProblem'
   /api/v1/tenants/{tenantId}/missions:
     get:
       tags:
@@ -1290,7 +1564,11 @@ paths:
       tags:
       - Dispatch
       summary: Annuler une mission
-      description: Motif obligatoire ; impossible une fois démarrée (409). US-DSP-10.
+      description: |-
+          Motif obligatoire. Pour une collecte liee, annulation seulement avant collecte physique et
+          dans un etat autorisant la transition. Le meme motif rejoue est idempotent ; motif different,
+          collecte deja effectuee ou conflit d'etat : 409. Affectation revoquee et notification interne.
+          Le colis encore a collecter revient dans la file.
       operationId: cancel
       parameters:
       - name: tenantId
@@ -1318,6 +1596,309 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/MissionView"
+  /api/v1/tenants/{tenantId}/missions/{missionId}/plan-delivery:
+    post:
+      tags: [Dispatch]
+      operationId: planDirectDelivery
+      summary: Planifier la livraison directe après collecte
+      description: La mission source est la collecte COMPLETED réellement scannée. Même colis, segment, chauffeur et véhicule. Version de la mission source. Proposition non acceptée automatiquement.
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: missionId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scheduledDate, version]
+              properties:
+                scheduledDate: {type: string, format: date}
+                windowStart: {type: string, format: date-time, nullable: true}
+                windowEnd: {type: string, format: date-time, nullable: true}
+                version: {type: integer, format: int64, minimum: 0}
+      responses:
+        '201':
+          description: Mission DELIVERY planifiée et affectation PROPOSED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MissionView"
+        '400': {description: Requête invalide}
+        '403': {description: Rôle non autorisé}
+        '404': {description: Mission hors périmètre}
+        '409': {description: Collecte non confirmée, version périmée, livraison déjà active ou conflit}
+        '422': {description: Ressources ou date incompatibles}
+  /api/v1/tenants/{tenantId}/shipments:
+    get:
+      tags: [Dispatch]
+      operationId: operationsShipments
+      summary: Lister les expeditions du perimetre operationnel (ADMIN, DISPATCHER)
+      description: Filtrage par tenant et agence du dispatcher, recherche litterale sur le numero de suivi, tous statuts. Les expeditions non affectees sont visibles seulement dans un perimetre global.
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: tracking
+        in: query
+        schema: {type: string}
+      - name: page
+        in: query
+        schema: {type: integer, default: 0, minimum: 0}
+      - name: size
+        in: query
+        schema: {type: integer, default: 20, minimum: 1, maximum: 100}
+      responses:
+        '200':
+          description: File paginee des expeditions autorisees, sans cache public
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PageResponseShipmentOperationsSummary"
+        '403': {description: Role non autorise}
+        '404': {description: Tenant inaccessible}
+  /api/v1/tenants/{tenantId}/shipments/{shipmentId}/history:
+    get:
+      tags: [Dispatch]
+      operationId: operationalShipmentHistory
+      summary: Historique operationnel de l'expedition (ADMIN, DISPATCHER)
+      description: Lecture seule, statut courant persiste, journal append-only trie par occurredAt puis receivedAt puis id. Les missions, affectations et references de preuves sont limitees au perimetre autorise. Les evenements tardifs ne changent pas le statut. Aucun payload brut, GPS, jeton invite, URL de stockage ou contact prive.
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: shipmentId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Historique chronologique et statut courant, Cache-Control private no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperationalShipmentHistory"
+        '403': {description: Role non autorise}
+        '404': {description: Expedition ou tenant hors perimetre}
+  /api/v1/tenants/{tenantId}/delivery-failures:
+    get:
+      tags: [Dispatch]
+      operationId: deliveryFailures
+      summary: File des derniers echecs de livraison par colis (ADMIN, DISPATCHER)
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: page
+        in: query
+        schema: {type: integer, default: 0, minimum: 0}
+      - name: size
+        in: query
+        schema: {type: integer, default: 20, minimum: 1, maximum: 100}
+      responses:
+        '200':
+          description: Echecs et preuves du perimetre autorise
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PageResponseDeliveryFailureView"
+        '403': {description: Role non autorise}
+  /api/v1/tenants/{tenantId}/missions/{missionId}/retry-delivery:
+    post:
+      tags: [Dispatch]
+      operationId: retryDelivery
+      summary: Replanifier le dernier echec sur le meme colis et segment
+      description: Affectation manuelle, version source obligatoire, acceptation chauffeur requise. Le colis demeure DELIVERY_FAILED jusqu'au depart.
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: missionId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scheduledDate, driverId, vehicleId, version]
+              properties:
+                scheduledDate: {type: string, format: date}
+                windowStart: {type: string, format: date-time, nullable: true}
+                windowEnd: {type: string, format: date-time, nullable: true}
+                driverId: {type: string, format: uuid}
+                vehicleId: {type: string, format: uuid}
+                version: {type: integer, format: int64, minimum: 0}
+      responses:
+        '201':
+          description: Mission proposee avec retryOfMissionId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MissionView"
+        '400': {description: Requete invalide}
+        '403': {description: Role non autorise}
+        '404': {description: Mission ou ressources hors perimetre}
+        '409': {description: Version obsolete, echec obsolete, mission active ou plafond atteint}
+        '422': {description: Date ou ressources incompatibles}
+  /api/v1/tenants/{tenantId}/my-missions/{missionId}/fail-delivery:
+    post:
+      tags: [Livraison chauffeur]
+      operationId: failDirectDelivery
+      summary: Enregistrer un echec apres depart confirme
+      description: Seul le chauffeur affecte. Photo privee obligatoire pour ABSENT et DAMAGED; commentaire obligatoire pour OTHER. Rejeu identique sans nouvel evenement.
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: missionId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, occurredAt]
+              properties:
+                reason: {type: string, enum: [ABSENT, WRONG_ADDRESS, REFUSED, ACCESS_DENIED, DAMAGED, OTHER]}
+                comment: {type: string, maxLength: 500, nullable: true}
+                photoId: {type: string, format: uuid, nullable: true}
+                occurredAt: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Echec enregistre ou reponse originale
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [trackingEventId, missionId, shipmentId, parcelId, missionStatus, shipmentStatus, occurredAt, receivedAt]
+                properties:
+                  trackingEventId: {type: string, format: uuid}
+                  missionId: {type: string, format: uuid}
+                  shipmentId: {type: string, format: uuid}
+                  parcelId: {type: string, format: uuid}
+                  missionStatus: {type: string, enum: [FAILED]}
+                  shipmentStatus: {type: string, enum: [DELIVERY_FAILED]}
+                  occurredAt: {type: string, format: date-time}
+                  receivedAt: {type: string, format: date-time}
+        '400': {description: Requete invalide}
+        '404': {description: Mission ou preuve inaccessible}
+        '409': {description: Etat incompatible}
+        '422': {description: Preuve ou horodatage invalide, cle reutilisee}
+  /api/v1/tenants/{tenantId}/my-missions/{missionId}/delivery-failure-photos:
+    post:
+      tags: [Livraison chauffeur]
+      operationId: uploadDeliveryFailurePhoto
+      summary: Deposer une photo privee (JPEG/PNG, 5 Mio maximum)
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: missionId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '201':
+          description: Reference de preuve privee
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: string, format: uuid}
+                  kind: {type: string, enum: [DELIVERY_FAILURE_PHOTO]}
+                  contentType: {type: string}
+                  sizeBytes: {type: integer, format: int64}
+        '404': {description: Mission inaccessible}
+        '409': {description: Etat incompatible}
+        '422': {description: Image invalide ou limite atteinte}
+  /api/v1/tenants/{tenantId}/my-missions/{missionId}/delivery-failure-photos/{proofId}:
+    get:
+      tags: [Livraison chauffeur]
+      operationId: driverDeliveryFailurePhoto
+      summary: Telecharger la photo privee authentifiee
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: missionId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: proofId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Image privee sans cache
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+            image/jpeg:
+              schema: {type: string, format: binary}
+        '403': {description: Role non autorise}
+        '404': {description: Preuve inaccessible}
+  /api/v1/tenants/{tenantId}/missions/{missionId}/delivery-failure-photos/{proofId}:
+    get:
+      tags: [Livraison chauffeur]
+      operationId: dispatcherDeliveryFailurePhoto
+      summary: Telecharger la photo privee authentifiee
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: missionId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: proofId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Image privee sans cache
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+            image/jpeg:
+              schema: {type: string, format: binary}
+        '403': {description: Role non autorise}
+        '404': {description: Preuve inaccessible}
   /api/v1/tenants/{tenantId}/missions/{missionId}/assign:
     post:
       tags:
@@ -1327,6 +1908,9 @@ paths:
         US-DSP-04. Contrôles bloquants : permis valide (422 LICENSE_EXPIRED), catégorie compatible
         (422 LICENSE_CATEGORY_MISMATCH), véhicule affectable (422 VEHICLE_NOT_ASSIGNABLE),
         pas de chevauchement (409 ASSIGNMENT_CONFLICT). Réaffectation : l'ancienne affectation est révoquée.
+          Pour une collecte liee : chauffeur actif et disponible, ressources du perimetre, capacite poids/volume
+          et competences si requises. directAcceptance=true refuse (422 DRIVER_ACCEPTANCE_REQUIRED).
+          PROPOSED jusqu'a acceptation du chauffeur. Notification interne sans donnees personnelles.
       operationId: assign
       parameters:
       - name: tenantId
@@ -2729,6 +3313,936 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/OperationsOverview"
+  /api/v1/tenants/{tenantId}/my-mission-notifications:
+    get:
+      tags:
+      - Collecte chauffeur
+      operationId: myPickupNotifications
+      summary: Notifications privées du chauffeur
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Notifications
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required:
+                  - id
+                  - missionId
+                  - templateCode
+                  - createdAt
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    missionId:
+                      type: string
+                      format: uuid
+                    templateCode:
+                      type: string
+                    createdAt:
+                      type: string
+                      format: date-time
+        '401':
+          description: Authentification requise
+        '403':
+          description: Rôle non autorisé
+        '404':
+          description: Ressource hors périmètre
+  /api/v1/tenants/{tenantId}/dispatch-notifications:
+    get:
+      tags:
+      - Collecte chauffeur
+      operationId: dispatchPickupNotifications
+      summary: Alertes de refus et de collecte du dispatcher
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Notifications
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required:
+                  - id
+                  - missionId
+                  - templateCode
+                  - createdAt
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    missionId:
+                      type: string
+                      format: uuid
+                    templateCode:
+                      type: string
+                      enum: [PICKUP_DECLINED, PICKUP_COMPLETED, PICKUP_FAILED, DELIVERY_DECLINED]
+                    failureReason:
+                      type: string
+                      nullable: true
+                      description: Motif normalisé fourni pour PICKUP_FAILED.
+                    createdAt:
+                      type: string
+                      format: date-time
+        '401':
+          description: Authentification requise
+        '403':
+          description: Rôle non autorisé
+        '404':
+          description: Ressource hors périmètre
+  /api/v1/tenants/{tenantId}/my-missions/{missionId}/pickup-contact:
+    get:
+      tags:
+      - Collecte chauffeur
+      operationId: pickupContact
+      summary: Coordonnées privées de collecte
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: missionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Contact
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - line1
+                - city
+                - countryCode
+                properties:
+                  contactName:
+                    type: string
+                    nullable: true
+                  contactPhone:
+                    type: string
+                    nullable: true
+                  line1:
+                    type: string
+                    nullable: true
+                  line2:
+                    type: string
+                    nullable: true
+                  city:
+                    type: string
+                    nullable: true
+                  postalCode:
+                    type: string
+                    nullable: true
+                  countryCode:
+                    type: string
+                    nullable: true
+        '401':
+          description: Authentification requise
+        '403':
+          description: Rôle non autorisé
+        '404':
+          description: Ressource hors périmètre
+        '409':
+          description: Mission ou colis dans un état incompatible
+        '422':
+          description: Règle métier non satisfaite
+      description: 'Uniquement chauffeur affecté, mission PICKUP liée en cours et affectation acceptée. Cache-Control: no-store.'
+  /api/v1/tenants/{tenantId}/my-missions/{missionId}/pickup-scan:
+    post:
+      tags:
+      - Collecte chauffeur
+      operationId: verifyPickupScan
+      summary: Vérifier le code du colis sans changer sa garde
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: missionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Code correct
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - matched
+                - parcelId
+                - condition
+                - damagePhotoRequired
+                properties:
+                  matched:
+                    type: boolean
+                  parcelId:
+                    type: string
+                    format: uuid
+                  condition:
+                    type: string
+                    enum:
+                    - GOOD
+                    - DAMAGED
+                  damagePhotoRequired:
+                    type: boolean
+        '401':
+          description: Authentification requise
+        '403':
+          description: Rôle non autorisé
+        '404':
+          description: Ressource hors périmètre
+        '409':
+          description: Mission ou colis dans un état incompatible
+        '422':
+          description: Règle métier non satisfaite
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - barcode
+              - condition
+              properties:
+                barcode:
+                  type: string
+                  maxLength: 40
+                condition:
+                  type: string
+                  enum:
+                  - GOOD
+                  - DAMAGED
+  /api/v1/tenants/{tenantId}/my-missions/{missionId}/pickup-proofs:
+    post:
+      tags:
+      - Collecte chauffeur
+      operationId: uploadPickupProof
+      summary: Téléverser une preuve privée
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: missionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '201':
+          description: Preuve validée
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - id
+                - kind
+                - contentType
+                - sizeBytes
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  kind:
+                    type: string
+                    enum:
+                    - RECOVERY_SIGNATURE
+                    - RECOVERY_PHOTO
+                    - DAMAGE_PHOTO
+                  contentType:
+                    type: string
+                  sizeBytes:
+                    type: integer
+                    format: int64
+        '401':
+          description: Authentification requise
+        '403':
+          description: Rôle non autorisé
+        '404':
+          description: Ressource hors périmètre
+        '409':
+          description: Mission ou colis dans un état incompatible
+        '422':
+          description: Règle métier non satisfaite
+      description: JPEG/PNG validé côté serveur, maximum 5 Mio et 12 millions de pixels. 10 preuves maximum par affectation.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - kind
+              - file
+              properties:
+                kind:
+                  type: string
+                  enum:
+                  - RECOVERY_SIGNATURE
+                  - RECOVERY_PHOTO
+                  - DAMAGE_PHOTO
+                file:
+                  type: string
+                  format: binary
+  /api/v1/tenants/{tenantId}/my-missions/{missionId}/scan-load:
+    post:
+      tags: [Collecte chauffeur]
+      operationId: scanDirectDeliveryLoad
+      summary: Confirmer le chargement dans la livraison directe
+      description: Livraison acceptée et IN_PROGRESS. Le code doit correspondre au colis PICKED_UP ; le segment reste STARTED, la mission reste IN_PROGRESS. SCAN_LOAD et passage IN_TRANSIT atomiques.
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: missionId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [barcode, occurredAt]
+              properties:
+                barcode: {type: string, maxLength: 40}
+                occurredAt: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Chargement ou résultat initial du rejeu identique
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [trackingEventId, missionId, shipmentId, parcelId, missionStatus, shipmentStatus, occurredAt, receivedAt]
+                properties:
+                  trackingEventId: {type: string, format: uuid}
+                  missionId: {type: string, format: uuid}
+                  shipmentId: {type: string, format: uuid}
+                  parcelId: {type: string, format: uuid}
+                  missionStatus: {type: string, enum: [IN_PROGRESS]}
+                  shipmentStatus: {type: string, enum: [IN_TRANSIT, DELIVERY_FAILED]}
+                  occurredAt: {type: string, format: date-time}
+                  receivedAt: {type: string, format: date-time}
+        '400': {description: Requête invalide}
+        '403': {description: Rôle non autorisé}
+        '404': {description: Mission hors périmètre}
+        '409': {description: Mission non active, colis non collecté ou nouveau chargement après succès}
+        '422': {description: Mauvais code ou réutilisation de la clé avec contenu différent}
+  /api/v1/tenants/{tenantId}/my-missions/{missionId}/depart-delivery:
+    post:
+      tags: [Livraison chauffeur]
+      operationId: departDirectDelivery
+      summary: Confirmer le départ en livraison
+      description: Chargement confirmé, mission active et acceptée. OUT_FOR_DELIVERY et demande de notification du destinataire atomiques.
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: missionId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [occurredAt]
+              properties:
+                occurredAt: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Commande enregistrée ou réponse originale du rejeu
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [trackingEventId, missionId, shipmentId, parcelId, missionStatus, shipmentStatus, occurredAt, receivedAt]
+                properties:
+                  trackingEventId: {type: string, format: uuid}
+                  missionId: {type: string, format: uuid}
+                  shipmentId: {type: string, format: uuid}
+                  parcelId: {type: string, format: uuid}
+                  missionStatus: {type: string, enum: [IN_PROGRESS]}
+                  shipmentStatus: {type: string, enum: [OUT_FOR_DELIVERY]}
+                  occurredAt: {type: string, format: date-time}
+                  receivedAt: {type: string, format: date-time}
+        '400': {description: Requête invalide}
+        '404': {description: Mission ou signature hors périmètre}
+        '409': {description: Etat incompatible ou commande déjà exécutée}
+        '422': {description: Preuve ou horodatage invalide ou collision de clé}
+  /api/v1/tenants/{tenantId}/my-missions/{missionId}/confirm-delivery:
+    post:
+      tags: [Livraison chauffeur]
+      operationId: confirmDirectDelivery
+      summary: Confirmer la remise avec preuve POD
+      description: Scan, nom, signature privée et heure obligatoires. Justification si GPS ou adresse géocodée indisponible ou distance supérieure à 500 m. Le GPS et la signature ne sont jamais renvoyés.
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: missionId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [barcode, recipientName, signatureId, occurredAt]
+              properties:
+                barcode: {type: string, maxLength: 40}
+                recipientName: {type: string, maxLength: 150}
+                signatureId: {type: string, format: uuid}
+                occurredAt: {type: string, format: date-time}
+                latitude: {type: number, minimum: -90, maximum: 90, nullable: true}
+                longitude: {type: number, minimum: -180, maximum: 180, nullable: true}
+                locationJustification: {type: string, maxLength: 500, nullable: true}
+      responses:
+        '200':
+          description: Commande enregistrée ou réponse originale du rejeu
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [trackingEventId, missionId, shipmentId, parcelId, missionStatus, shipmentStatus, occurredAt, receivedAt]
+                properties:
+                  trackingEventId: {type: string, format: uuid}
+                  missionId: {type: string, format: uuid}
+                  shipmentId: {type: string, format: uuid}
+                  parcelId: {type: string, format: uuid}
+                  missionStatus: {type: string, enum: [COMPLETED]}
+                  shipmentStatus: {type: string, enum: [DELIVERED]}
+                  occurredAt: {type: string, format: date-time}
+                  receivedAt: {type: string, format: date-time}
+        '400': {description: Requête invalide}
+        '404': {description: Mission ou signature hors périmètre}
+        '409': {description: Etat incompatible ou commande déjà exécutée}
+        '422': {description: Preuve ou horodatage invalide ou collision de clé}
+  /api/v1/tenants/{tenantId}/my-missions/{missionId}/delivery-signatures:
+    post:
+      tags: [Livraison chauffeur]
+      operationId: uploadDeliverySignature
+      summary: Déposer une signature privée (PNG/JPEG, 5 Mio maximum)
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: missionId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '201':
+          description: Signature validée
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: string, format: uuid}
+                  kind: {type: string, enum: [DELIVERY_SIGNATURE]}
+                  contentType: {type: string}
+                  sizeBytes: {type: integer, format: int64}
+        '404': {description: Mission hors périmètre}
+        '409': {description: Départ non confirmé}
+        '422': {description: Signature invalide}
+  /api/v1/tenants/{tenantId}/my-missions/{missionId}/delivery-signatures/{proofId}:
+    get:
+      tags: [Livraison chauffeur]
+      operationId: driverDeliverySignature
+      summary: Télécharger une signature privée dans le périmètre autorisé
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: missionId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: proofId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Image privée sans cache
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+            image/jpeg:
+              schema: {type: string, format: binary}
+        '404': {description: Signature hors périmètre}
+  /api/v1/tenants/{tenantId}/missions/{missionId}/delivery-signatures/{proofId}:
+    get:
+      tags: [Livraison chauffeur]
+      operationId: dispatcherDeliverySignature
+      summary: Télécharger une signature privée dans le périmètre autorisé
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: missionId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: proofId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Image privée sans cache
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+            image/jpeg:
+              schema: {type: string, format: binary}
+        '404': {description: Signature hors périmètre}
+  /api/v1/customers/me/bookings:
+    get:
+      tags: [Suivi client]
+      operationId: listCustomerTrackingBookings
+      summary: Réservations confirmées du client ou de son organisation active
+      parameters:
+      - name: page
+        in: query
+        schema: {type: integer, minimum: 0, default: 0}
+      - name: size
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        '200':
+          description: Liste paginée minimale, sans cache
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PageResponseTrackingBookingItem'}
+        '401': {description: Authentification requise}
+        '403': {description: Appartenance révoquée}
+        '404': {description: Profil client introuvable}
+  /api/v1/customers/me/bookings/{bookingId}/history:
+    get:
+      tags: [Suivi client]
+      operationId: customerShipmentHistory
+      summary: Chronologie de transport autorisée d'une réservation confirmée
+      description: Propriété du client individuel ou appartenance active à l'organisation. Événements réels triés par date terrain. Aucune mission, coordonnées GPS, contacts, signature brute, document privé ou paiement.
+      parameters:
+      - name: bookingId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Historique client sans cache
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CustomerShipmentHistory'}
+        '401': {description: Authentification requise}
+        '403': {description: Appartenance révoquée}
+        '404': {description: Expédition absente, non confirmée ou hors périmètre}
+  /api/v1/customers/me/bookings/{bookingId}/guest-tracking:
+    get:
+      tags: [Suivi client]
+      operationId: customerGuestTrackingLink
+      summary: Consulter le lien privé du destinataire
+      description: Réservation confirmée appartenant au client ou à son organisation active. L'URL est confidentielle, avec jeton dans le fragment. Ne pas journaliser ni mettre en cache.
+      parameters:
+      - name: bookingId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Lien et état (URL absente si expiré ou révoqué)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GuestTrackingLink'}
+        '401': {description: Authentification requise}
+        '403': {description: Appartenance révoquée}
+        '404': {description: Réservation absente ou hors périmètre}
+  /api/v1/customers/me/bookings/{bookingId}/guest-tracking/revoke:
+    post:
+      tags: [Suivi client]
+      operationId: revokeGuestTrackingLink
+      summary: Révoquer définitivement le lien du destinataire (idempotent)
+      parameters:
+      - name: bookingId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Lien désormais révoqué
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GuestTrackingLink'}
+        '401': {description: Authentification requise}
+        '403': {description: Appartenance révoquée}
+        '404': {description: Réservation absente ou hors périmètre}
+  /api/v1/public/tracking/guest:
+    get:
+      tags: [Suivi public]
+      operationId: lookupGuestTracking
+      security: []
+      summary: Suivi privé d'une seule expédition par jeton opaque
+      description: Le jeton du fragment URL est transmis uniquement dans l'en-tête, jamais dans l'URL HTTP. Expiration à 30 jours du statut final ou révocation. Même quota IP que le suivi par numéro. Aucun cache.
+      parameters:
+      - name: X-Guest-Tracking-Token
+        in: header
+        required: true
+        schema: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+      responses:
+        '200':
+          description: Historique invité et preuve minimale
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GuestShipmentHistory'}
+        '404':
+          description: Lien absent, invalide, expiré ou révoqué (GUEST_TRACKING_UNAVAILABLE)
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/TrackingProblem'}
+        '429':
+          description: Débit dépassé (TRACKING_RATE_LIMITED)
+          headers:
+            Retry-After:
+              schema: {type: integer, minimum: 1, maximum: 60}
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/TrackingProblem'}
+  /api/v1/public/tracking:
+    get:
+      tags: [Suivi public]
+      operationId: lookupPublicTracking
+      security: []
+      summary: Résumé public minimal par numéro de suivi
+      description: 20 recherches par minute par IP par défaut, y compris les échecs. Seuls le statut réel, la dernière ville attestée et l'ETA enregistrée sont renvoyés. Les valeurs inconnues sont nulles.
+      parameters:
+      - name: trackingNumber
+        in: query
+        required: true
+        schema: {type: string, pattern: '^[Ll][Ss][0-9]{12}$', example: LS123456789012}
+      responses:
+        '200':
+          description: Résumé public sans cache
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PublicTrackingSummary'}
+        '400':
+          description: Numéro invalide, TRACKING_NUMBER_INVALID
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/TrackingProblem'}
+        '404':
+          description: Numéro inconnu, NOT_FOUND
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/TrackingProblem'}
+        '429':
+          description: Débit dépassé, TRACKING_RATE_LIMITED
+          headers:
+            Retry-After:
+              description: Secondes avant la prochaine recherche autorisée
+              schema: {type: integer, minimum: 1, maximum: 60}
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/TrackingProblem'}
+  /api/v1/customers/me/organization/bookings/{bookingId}/shipment-status:
+    get:
+      tags: [Réservations]
+      operationId: businessShipmentStatus
+      summary: Etat courant du transport pour une réservation de son organisation
+      parameters:
+      - name: bookingId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Etat seul, aucune preuve ou coordonnée privée
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  bookingId: {type: string, format: uuid}
+                  shipmentStatus: {type: string, nullable: true}
+        '404': {description: Réservation hors organisation}
+  /api/v1/tenants/{tenantId}/my-missions/{missionId}/confirm-pickup:
+    post:
+      tags:
+      - Collecte chauffeur
+      operationId: confirmLinkedPickup
+      summary: Confirmer atomiquement la collecte avec preuve
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: missionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 100
+      responses:
+        '200':
+          description: Confirmation initiale ou rejeu identique
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - trackingEventId
+                - missionId
+                - shipmentId
+                - parcelId
+                - missionStatus
+                - shipmentStatus
+                - occurredAt
+                - receivedAt
+                properties:
+                  trackingEventId:
+                    type: string
+                    format: uuid
+                  missionId:
+                    type: string
+                    format: uuid
+                  shipmentId:
+                    type: string
+                    format: uuid
+                  parcelId:
+                    type: string
+                    format: uuid
+                  missionStatus:
+                    type: string
+                    enum:
+                    - COMPLETED
+                  shipmentStatus:
+                    type: string
+                    enum:
+                    - PICKED_UP
+                  occurredAt:
+                    type: string
+                    format: date-time
+                  receivedAt:
+                    type: string
+                    format: date-time
+        '400':
+          description: Requête invalide
+        '401':
+          description: Authentification requise
+        '403':
+          description: Rôle non autorisé
+        '404':
+          description: Ressource hors périmètre
+        '409':
+          description: Mission ou colis dans un état incompatible
+        '422':
+          description: Règle métier non satisfaite
+      description: 'Vérifie le colis, les preuves de récupération et de dommage le cas échéant, puis enregistre SCAN_PICKUP
+        et termine la mission. Même clé et même contenu : résultat initial ; contenu différent : 422.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - barcode
+              - condition
+              - recoveryProofId
+              - occurredAt
+              properties:
+                barcode:
+                  type: string
+                  maxLength: 40
+                condition:
+                  type: string
+                  enum:
+                  - GOOD
+                  - DAMAGED
+                recoveryProofId:
+                  type: string
+                  format: uuid
+                damagePhotoId:
+                  type: string
+                  format: uuid
+                  nullable: true
+                occurredAt:
+                  type: string
+                  format: date-time
+  /api/v1/tenants/{tenantId}/my-missions/{missionId}/pickup-proofs/{proofId}:
+    get:
+      tags:
+      - Collecte chauffeur
+      operationId: downloadDriverPickupProof
+      summary: Preuve privée du chauffeur en mission
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: missionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: proofId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Image privée
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Authentification requise
+        '403':
+          description: Rôle non autorisé
+        '404':
+          description: Ressource hors périmètre
+        '409':
+          description: Mission ou colis dans un état incompatible
+        '422':
+          description: Règle métier non satisfaite
+      description: Accès contrôlé, sans URL publique ni cache.
+  /api/v1/tenants/{tenantId}/missions/{missionId}/pickup-proofs/{proofId}:
+    get:
+      tags:
+      - Collecte chauffeur
+      operationId: downloadDispatcherPickupProof
+      summary: Preuve privée du dispatcher autorisé
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: missionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: proofId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Image privée
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Authentification requise
+        '403':
+          description: Rôle non autorisé
+        '404':
+          description: Ressource hors périmètre
+        '409':
+          description: Mission ou colis dans un état incompatible
+        '422':
+          description: Règle métier non satisfaite
+      description: Accès contrôlé, sans URL publique ni cache.
   /api/v1/tenants/{tenantId}/my-missions:
     get:
       tags:
@@ -2943,6 +4457,66 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/SupportTicketView"
+  /api/v1/tenants/{tenantId}/offers:
+    post:
+      tags: [Offres de service]
+      operationId: createCarrierOffer
+      summary: Configurer une offre et son plafond de tentatives
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OfferRequest"
+      responses:
+        '201':
+          description: Offre enregistree
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OfferView"
+        '400': {description: Requete invalide}
+        '403': {description: Role non autorise}
+        '404': {description: Offre inaccessible}
+        '409': {description: Etat ou version incompatible}
+        '422': {description: Regle metier}
+  /api/v1/tenants/{tenantId}/offers/{offerId}:
+    put:
+      tags: [Offres de service]
+      operationId: updateCarrierOffer
+      summary: Configurer une offre et son plafond de tentatives
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: offerId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OfferRequest"
+      responses:
+        '200':
+          description: Offre enregistree
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OfferView"
+        '400': {description: Requete invalide}
+        '403': {description: Role non autorise}
+        '404': {description: Offre inaccessible}
+        '409': {description: Etat ou version incompatible}
+        '422': {description: Regle metier}
   /api/v1/public/marketplace/carriers:
     get:
       tags:
@@ -3284,6 +4858,60 @@ paths:
                 $ref: "#/components/schemas/MemberView"
 components:
   schemas:
+    OfferRequest:
+      type: object
+      required: [name, serviceType, transportMode, scope]
+      properties:
+        name: {type: string, maxLength: 150}
+        serviceType: {type: string, enum: [EXPRESS, STANDARD, PICKUP, RELAY, FREIGHT, SPECIALIZED]}
+        transportMode: {type: string, enum: [ROAD, AIR, SEA]}
+        scope: {type: string, enum: [NATIONAL, INTERNATIONAL]}
+        maxWeightKg: {type: number, minimum: 0.001, nullable: true}
+        maxLengthCm: {type: number, minimum: 0.01, nullable: true}
+        homePickup: {type: boolean}
+        relayDropoff: {type: boolean}
+        codAllowed: {type: boolean}
+        codMaxAmount: {type: number, minimum: 0, nullable: true}
+        currency: {type: string}
+        estimatedDaysMin: {type: integer, minimum: 0, maximum: 90, nullable: true}
+        estimatedDaysMax: {type: integer, minimum: 0, maximum: 90, nullable: true}
+        acceptanceMode: {type: string, enum: [AUTO, MANUAL]}
+        responseSlaHours: {type: integer, minimum: 1, maximum: 168}
+        version: {type: integer, format: int64, nullable: true}
+        maxDeliveryAttempts:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: Plafond des departs effectivement executes; null signifie 3. Fige dans la reservation et l'expedition.
+    OfferView:
+      type: object
+      properties:
+        name: {type: string, maxLength: 150}
+        serviceType: {type: string, enum: [EXPRESS, STANDARD, PICKUP, RELAY, FREIGHT, SPECIALIZED]}
+        transportMode: {type: string, enum: [ROAD, AIR, SEA]}
+        scope: {type: string, enum: [NATIONAL, INTERNATIONAL]}
+        maxWeightKg: {type: number, minimum: 0.001, nullable: true}
+        maxLengthCm: {type: number, minimum: 0.01, nullable: true}
+        homePickup: {type: boolean}
+        relayDropoff: {type: boolean}
+        codAllowed: {type: boolean}
+        codMaxAmount: {type: number, minimum: 0, nullable: true}
+        currency: {type: string}
+        estimatedDaysMin: {type: integer, minimum: 0, maximum: 90, nullable: true}
+        estimatedDaysMax: {type: integer, minimum: 0, maximum: 90, nullable: true}
+        acceptanceMode: {type: string, enum: [AUTO, MANUAL]}
+        responseSlaHours: {type: integer, minimum: 1, maximum: 168}
+        version: {type: integer, format: int64, nullable: true}
+        maxDeliveryAttempts:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: Plafond des departs effectivement executes; null signifie 3. Fige dans la reservation et l'expedition.
+        id: {type: string, format: uuid}
+        carrierId: {type: string, format: uuid}
+        status: {type: string}
+        rejectionReason: {type: string, nullable: true}
+        updatedAt: {type: string, format: date-time}
     EntitlementsRequest:
       type: object
       properties:
@@ -3572,9 +5200,371 @@ components:
           format: date-time
         declineReason:
           type: string
+    PickupPlanningProblem:
+      type: object
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+          format: int32
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri
+        code:
+          type: string
+          enum: [VALIDATION_ERROR, MALFORMED_REQUEST, FORBIDDEN, NOT_FOUND, STALE_VERSION, PICKUP_NOT_ASSIGNABLE, PICKUP_NOT_PLANNABLE, PICKUP_ALREADY_PLANNED, LABEL_UNAVAILABLE, BUSINESS_ACCOUNT_REQUIRED, MEMBERSHIP_REVOKED]
+        errors:
+          type: object
+          additionalProperties:
+            type: string
+    PlanPickupRequest:
+      type: object
+      required: [scheduledDate, version]
+      properties:
+        scheduledDate:
+          type: string
+          format: date
+        windowStart:
+          type: string
+          format: date-time
+          description: Facultatif, début du créneau en UTC ; requis si windowEnd est renseigné.
+        windowEnd:
+          type: string
+          format: date-time
+          description: Facultatif, fin du créneau en UTC, strictement après windowStart.
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+    AssignPickupAgencyRequest:
+      type: object
+      required: [agencyId, version]
+      properties:
+        agencyId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+    PickupAgencyAssignmentView:
+      type: object
+      properties:
+        shipmentId:
+          type: string
+          format: uuid
+        agencyId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+    PickupPlanningView:
+      type: object
+      properties:
+        shipmentId:
+          type: string
+          format: uuid
+        parcelId:
+          type: string
+          format: uuid
+        trackingNumber:
+          type: string
+        barcode:
+          type: string
+        status:
+          type: string
+          enum: [CREATED, READY_FOR_PICKUP]
+        agencyId:
+          type: string
+          format: uuid
+        offerId:
+          type: string
+          format: uuid
+        offerName:
+          type: string
+        serviceType:
+          type: string
+          enum: [STANDARD, EXPRESS]
+        originCity:
+          type: string
+        destinationCity:
+          type: string
+        originAddressId:
+          type: string
+          format: uuid
+        destinationAddressId:
+          type: string
+          format: uuid
+        weightKg:
+          type: number
+        pickupSlotStart:
+          type: string
+          format: date-time
+        pickupSlotEnd:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+    PageResponsePickupPlanningView:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/PickupPlanningView'
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    DeliveryFailureView:
+      type: object
+      properties:
+        missionId: {type: string, format: uuid}
+        version: {type: integer, format: int64}
+        shipmentId: {type: string, format: uuid}
+        parcelId: {type: string, format: uuid}
+        agencyId: {type: string, format: uuid}
+        trackingNumber: {type: string}
+        failedAt: {type: string, format: date-time}
+        reason: {type: string, enum: [ABSENT, WRONG_ADDRESS, REFUSED, ACCESS_DENIED, DAMAGED, OTHER]}
+        comment: {type: string, nullable: true}
+        photoId: {type: string, format: uuid, nullable: true}
+        attempts: {type: integer, format: int64, minimum: 1}
+        maxAttempts: {type: integer, minimum: 1}
+        activeRetry: {type: boolean}
+        decisionRequired: {type: boolean}
+        canRetry: {type: boolean}
+    PageResponseDeliveryFailureView:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeliveryFailureView"
+        page: {type: integer}
+        size: {type: integer}
+        totalElements: {type: integer, format: int64}
+        totalPages: {type: integer}
+    TrackingBookingItem:
+      type: object
+      additionalProperties: false
+      required: [bookingId, trackingNumber, carrierName, confirmedAt]
+      properties:
+        bookingId: {type: string, format: uuid}
+        trackingNumber: {type: string}
+        carrierName: {type: [string, 'null']}
+        confirmedAt: {type: string, format: date-time}
+    PageResponseTrackingBookingItem:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content:
+          type: array
+          items: {$ref: '#/components/schemas/TrackingBookingItem'}
+        page: {type: integer}
+        size: {type: integer}
+        totalElements: {type: integer, format: int64}
+        totalPages: {type: integer}
+    GuestTrackingLink:
+      type: object
+      additionalProperties: false
+      required: [active, revoked]
+      properties:
+        active: {type: boolean}
+        revoked: {type: boolean}
+        expiresAt: {type: [string, 'null'], format: date-time}
+        url: {type: [string, 'null'], format: uri, description: Secret confidentiel, ne pas journaliser}
+    GuestShipmentHistory:
+      type: object
+      additionalProperties: false
+      required: [trackingNumber, status, carrierName, events]
+      properties:
+        trackingNumber: {type: string}
+        status: {type: string}
+        carrierName: {type: [string, 'null']}
+        estimatedDeliveryAt: {type: [string, 'null'], format: date-time}
+        events:
+          type: array
+          items: {$ref: '#/components/schemas/CustomerTransportEvent'}
+        deliveryProof:
+          oneOf:
+          - $ref: '#/components/schemas/CustomerDeliveryProof'
+          - type: 'null'
+    CustomerShipmentHistory:
+      type: object
+      additionalProperties: false
+      required: [trackingNumber, status, carrierName, estimatedDeliveryAt, parcels, events, deliveryProof]
+      properties:
+        trackingNumber: {type: string}
+        status: {type: string}
+        carrierName: {type: [string, 'null']}
+        estimatedDeliveryAt: {type: [string, 'null'], format: date-time}
+        parcels:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [barcode, status]
+            properties:
+              barcode: {type: string}
+              status: {type: string}
+        events:
+          type: array
+          items: {$ref: '#/components/schemas/CustomerTransportEvent'}
+        deliveryProof:
+          oneOf:
+          - $ref: '#/components/schemas/CustomerDeliveryProof'
+          - type: 'null'
+    CustomerTransportEvent:
+      type: object
+      additionalProperties: false
+      required: [type, occurredAt, city]
+      properties:
+        type: {type: string, enum: [SCAN_PICKUP, SCAN_LOAD, SCAN_UNLOAD, HANDOVER, OUT_FOR_DELIVERY, DELIVERED, FAILED, CUSTOMS, EXCEPTION]}
+        occurredAt: {type: string, format: date-time}
+        city: {type: [string, 'null']}
+    CustomerDeliveryProof:
+      type: object
+      additionalProperties: false
+      required: [method, deliveredAt]
+      properties:
+        method: {type: string, enum: [SIGNATURE, PHOTO, OTP]}
+        deliveredAt: {type: string, format: date-time}
+    PublicTrackingSummary:
+      type: object
+      additionalProperties: false
+      required: [status, lastCity, estimatedDeliveryAt]
+      properties:
+        status: {type: string}
+        lastCity: {type: [string, 'null'], description: Ville de la dernière étape attestée, jamais une adresse ou un GPS}
+        estimatedDeliveryAt: {type: [string, 'null'], format: date-time}
+    TrackingProblem:
+      type: object
+      required: [status, code]
+      properties:
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+        code: {type: string}
+    ShipmentOperationsSummary:
+      type: object
+      required: [id, trackingNumber, status, parcelCount, createdAt, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        trackingNumber: {type: string}
+        status:
+          type: string
+          enum: [CREATED, READY_FOR_PICKUP, PICKED_UP, IN_TRANSIT, CUSTOMS_HOLD, OUT_FOR_DELIVERY, DELIVERED, DELIVERY_FAILED, RETURNING, RETURNED, LOST, CANCELLED]
+        agencyId: {type: string, format: uuid, nullable: true}
+        originCity: {type: string, nullable: true}
+        destinationCity: {type: string, nullable: true}
+        parcelCount: {type: integer, minimum: 0}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    PageResponseShipmentOperationsSummary:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShipmentOperationsSummary"
+        page: {type: integer}
+        size: {type: integer}
+        totalElements: {type: integer, format: int64}
+        totalPages: {type: integer}
+    ShipmentOperationsParcel:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        barcode: {type: string}
+        status: {type: string}
+    ShipmentOperationsSegment:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        sequence: {type: integer}
+        transportMode: {type: string, enum: [ROAD, AIR, SEA]}
+        status: {type: string, enum: [PLANNED, ASSIGNED, STARTED, HANDED_OVER, COMPLETED, FAILED]}
+        plannedDeparture: {type: string, format: date-time, nullable: true}
+        plannedArrival: {type: string, format: date-time, nullable: true}
+        actualDeparture: {type: string, format: date-time, nullable: true}
+        actualArrival: {type: string, format: date-time, nullable: true}
+    OperationalProof:
+      type: object
+      description: Reference de preuve validee liee au fait et au colis. Telechargement authentifie par type et mission; aucun contenu ou URL de stockage.
+      properties:
+        id: {type: string, format: uuid}
+        kind: {type: string, enum: [RECOVERY_SIGNATURE, RECOVERY_PHOTO, DAMAGE_PHOTO, DELIVERY_SIGNATURE, DELIVERY_FAILURE_PHOTO]}
+        contentType: {type: string, enum: [image/png, image/jpeg]}
+        sizeBytes: {type: integer, format: int64}
+    OperationalTrackingEvent:
+      type: object
+      required: [id, type, source, occurredAt, receivedAt, proofs]
+      properties:
+        id: {type: string, format: uuid}
+        type: {type: string, enum: [SCAN_PICKUP, SCAN_LOAD, SCAN_UNLOAD, HANDOVER, OUT_FOR_DELIVERY, DELIVERED, FAILED, CUSTOMS, EXCEPTION, GPS_POSITION]}
+        source: {type: string, enum: [DRIVER_APP, HUB_SCAN, PARTNER_API, SYSTEM]}
+        occurredAt: {type: string, format: date-time}
+        receivedAt: {type: string, format: date-time}
+        missionId: {type: string, format: uuid, nullable: true}
+        parcelId: {type: string, format: uuid, nullable: true}
+        transportLegId: {type: string, format: uuid, nullable: true}
+        actorEmployeeId: {type: string, format: uuid, nullable: true}
+        actorName: {type: string, nullable: true}
+        condition: {type: string, enum: [GOOD, DAMAGED], nullable: true}
+        reason: {type: string, nullable: true}
+        comment: {type: string, nullable: true}
+        proofs:
+          type: array
+          items:
+            $ref: "#/components/schemas/OperationalProof"
+    OperationalShipmentHistory:
+      type: object
+      required: [shipment, parcels, segments, missions, events]
+      properties:
+        shipment:
+          $ref: "#/components/schemas/ShipmentOperationsSummary"
+        parcels:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShipmentOperationsParcel"
+        segments:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShipmentOperationsSegment"
+        missions:
+          type: array
+          items:
+            $ref: "#/components/schemas/MissionView"
+        events:
+          type: array
+          description: Chronologie ascendante des faits autorises, y compris ceux recus tardivement.
+          items:
+            $ref: "#/components/schemas/OperationalTrackingEvent"
     MissionView:
       type: object
       properties:
+        retryOfMissionId: {type: string, format: uuid, nullable: true}
         id:
           type: string
           format: uuid
@@ -3618,6 +5608,15 @@ components:
           type: string
         cancelReason:
           type: string
+        deliveryDepartedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Date de départ après chargement valide (livraison directe)
+        scannedParcelCount:
+          type: integer
+          format: int32
+          description: Nombre de colis scannés pour la mission
         parcelCount:
           type: integer
           format: int32
@@ -4296,6 +6295,7 @@ components:
           - ACCESS_DENIED
           - COD_UNAVAILABLE
           - DAMAGED
+          - MISSING_PARCEL
           - OTHER
       required:
       - reason
@@ -5586,6 +7586,11 @@ components:
           - DRIVER
         membershipStatus:
           type: string
+        agencyId:
+          description: Agence du membre connecté, null si périmètre global
+          type: string
+          format: uuid
+          nullable: true
     PageResponsePublicCarrierCard:
       type: object
       properties:

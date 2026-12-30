@@ -5,6 +5,7 @@ import { useApiMutation } from '@/lib/useApiMutation'
 import i18n from '@/i18n'
 
 /** Motifs d'échec normalisés (FailMissionRequest.reason). */
+export const PICKUP_FAIL_REASONS = ['ABSENT', 'MISSING_PARCEL', 'WRONG_ADDRESS', 'REFUSED', 'ACCESS_DENIED', 'DAMAGED', 'OTHER']
 export const FAIL_REASONS = ['ABSENT', 'WRONG_ADDRESS', 'REFUSED', 'ACCESS_DENIED', 'COD_UNAVAILABLE', 'DAMAGED', 'OTHER']
 
 /**
@@ -15,6 +16,13 @@ export const useMyDriver = (tenantId) => useQuery({ queryKey: keys.driverMe(tena
 
 export const useMyMissions = (tenantId, params) =>
   useQuery({ queryKey: keys.myMissions(tenantId, params), queryFn: () => myMissionsApi.list(tenantId, params), refetchInterval: 60_000 })
+
+export const useMissionNotifications = (tenantId) =>
+  useQuery({ queryKey: keys.myMissionNotifications(tenantId), queryFn: () => myMissionsApi.notifications(tenantId), refetchInterval: 30_000 })
+
+export const usePickupContact = (tenantId, missionId) =>
+  useQuery({ queryKey: ['tenant', tenantId, 'pickup-contact', missionId], queryFn: () => myMissionsApi.pickupContact(tenantId, missionId),
+    staleTime: 0, gcTime: 0, retry: false })
 
 const invalidate = (t) => [keys.driverMe(t), all.myMissions(t)]
 
@@ -30,9 +38,11 @@ export const useMissionAction = (tenantId, onSuccess) =>
   useApiMutation({
     mutationFn: ({ mission, action, reason }) => {
       const fn = myMissionsApi[action]
-      return action === 'decline' || action === 'fail' ? fn(tenantId, mission.id, reason) : fn(tenantId, mission.id)
+      const linked = mission.type === 'PICKUP' && mission.parcelCount > 0 && !!mission.transportLegId
+      if (action === 'fail') return fn(tenantId, mission.id, reason, linked ? `pickup-failure-${mission.id}` : undefined)
+      return action === 'decline' ? fn(tenantId, mission.id, reason) : fn(tenantId, mission.id)
     },
-    invalidate: invalidate(tenantId),
+    invalidate: [...invalidate(tenantId), all.missions(tenantId), all.pickupPlanning(tenantId), all.overview(tenantId), ['tenant', tenantId, 'dispatch-notifications']],
     successMessage: (_, { action }) => i18n.t(`myDay.done.${action}`),
     onSuccess,
   })

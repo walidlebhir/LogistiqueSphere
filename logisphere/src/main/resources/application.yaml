@@ -1,4 +1,8 @@
 spring:
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   application:
     name: logisphere
 
@@ -88,6 +92,13 @@ logisphere:
     # Refus automatique des demandes de réservation sans réponse à l'échéance SLA (US-ADM-06).
     booking-sla-interval: PT1M
   # Tarification : TVA appliquée aux devis (20 % au Maroc) et durée de validité d'un devis (US-CLI-05 CA2).
+  tracking:
+    public-requests-per-minute: ${TRACKING_PUBLIC_REQUESTS_PER_MINUTE:20}
+    guest-base-url: ${GUEST_TRACKING_BASE_URL:http://localhost:5173}
+  notification:
+    guest-sms-enabled: ${GUEST_SMS_ENABLED:false}
+    guest-sms-webhook-url: ${GUEST_SMS_WEBHOOK_URL:}
+    guest-sms-webhook-key: ${GUEST_SMS_WEBHOOK_KEY:}
   pricing:
     vat-rate: ${PRICING_VAT_RATE:0.20}
     quote-validity: PT24H

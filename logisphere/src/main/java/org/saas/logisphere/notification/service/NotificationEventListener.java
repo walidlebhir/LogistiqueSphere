@@ -1,14 +1,24 @@
 package org.saas.logisphere.notification.service;
 
+import org.saas.logisphere.dispatch.dto.PickupDriverNotification;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
-/**
- * Écoute les événements publics dont le module notification a besoin (sources : identity et événements métier).
- * <p>
- * Chaque méthode sera annotée {@code @ApplicationModuleListener} (transaction séparée, après
- * validation de l'émetteur) et devra être idempotente : un événement rejoué ne doit rien dupliquer.
- * Elle appelle une méthode du service ; elle ne modifie jamais directement les données.
- */
 @Component
 class NotificationEventListener {
+    private final NotificationService service;
+
+    NotificationEventListener(NotificationService service) {
+        this.service = service;
+    }
+
+    @EventListener
+    void onDispatcherNotification(org.saas.logisphere.dispatch.dto.PickupDispatcherNotification event) {
+        service.recordDispatcher(event);
+    }
+
+    @EventListener
+    void onPickupNotification(PickupDriverNotification event) {
+        service.recordPickup(event);
+    }
 }

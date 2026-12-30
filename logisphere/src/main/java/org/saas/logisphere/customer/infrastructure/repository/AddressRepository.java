@@ -14,6 +14,8 @@ import java.util.UUID;
 
 public interface AddressRepository extends JpaRepository<Address, UUID> {
 
+    Optional<Address> findByCustomerIdAndId(UUID customerId, UUID id);
+
     List<Address> findAllByCustomerId(UUID customerId);
 
     List<Address> findAllByOrganizationId(UUID organizationId);

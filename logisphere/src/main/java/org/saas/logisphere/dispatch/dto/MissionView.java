@@ -17,5 +17,5 @@ public record MissionView(UUID id, MissionType type, MissionStatus status, Strin
                           LocalDate scheduledDate, Instant windowStart, Instant windowEnd, Integer routeOrder,
                           UUID transportLegId, String failureReason, String cancelReason, int parcelCount,
                           AssignmentView assignment, List<AssignmentView> history, Instant createdAt,
-                          Instant updatedAt, Long version) {
+                          Instant updatedAt, Long version, int scannedParcelCount, Instant deliveryDepartedAt, UUID retryOfMissionId) {
 }

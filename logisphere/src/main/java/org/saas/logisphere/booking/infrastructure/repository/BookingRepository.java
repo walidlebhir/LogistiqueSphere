@@ -34,6 +34,11 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     Optional<Booking> findByOrganizationIdAndId(UUID organizationId, UUID id);
 
+    Optional<Booking> findByCustomerIdAndOrganizationIdIsNullAndId(UUID customerId, UUID id);
+
+    Page<Booking> findAllByOrganizationIdAndStatusAndTrackingNumberIsNotNull(UUID organizationId, BookingStatus status, Pageable page);
+    Page<Booking> findAllByCustomerIdAndOrganizationIdIsNullAndStatusAndTrackingNumberIsNotNull(UUID customerId, BookingStatus status, Pageable page);
+
     /** File du transporteur, paginée (index ix_booking_tenant_status ou ix_booking_tenant_pending_due). */
     Page<Booking> findAllByTenantIdAndStatus(UUID tenantId, BookingStatus status, Pageable pageable);
 
